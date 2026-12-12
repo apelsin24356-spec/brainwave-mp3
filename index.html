@@ -3,35 +3,38 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="brainwave.mp3 — локальное извлечение звука из видео в браузере, обрезка по волне, эффекты slowed + reverb, sped up, bass boost и lo-fi." />
-  <title>brainwave.mp3 — Извлечение звука из видео</title>
+  <title>brainwave.mp3 — извлечь звук из видео онлайн</title>
+  <meta name="description" content="brainwave.mp3 — локальный браузерный аудио-экстрактор. Извлекайте звук из видео в MP3, WAV, M4A, OGG и FLAC, обрезайте по звуковой волне и добавляйте slowed + reverb, bass boost или lo-fi без отправки файлов на сервер." />
 
-  <!-- Иконка вкладки (Favicon) с белой звуковой волной на чёрном фоне -->
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23000000'/%3E%3Cpath d='M16 52 H27 L33 38 L42 66 L50 26 L59 68 L67 42 L73 52 H84' fill='none' stroke='%23ffffff' stroke-width='7.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <!-- Шрифты: чистый гротеск + моноширинный для технических деталей -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
 
-  <!-- Быстрый MP3-кодировщик в браузере (LameJS) -->
-  <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
-
-  <!-- Резервный FFmpeg.wasm для редких форматов (M4A, OGG, FLAC) -->
-  <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js"></script>
-  <script src="https://unpkg.com/@ffmpeg/util@0.12.1/dist/umd/index.js"></script>
-
-  <!-- Шрифты: Cormorant Garamond для атмосферного заголовка, Manrope и JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,600&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet" />
+  <!-- Кодировщик MP3 (полная сборка lame.all.js + резервный CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.all.js" crossorigin="anonymous"></script>
+  <script>
+    if (typeof lamejs === 'undefined') {
+      document.write('<script src="https://unpkg.com/lamejs@1.2.1/lame.all.js" crossorigin="anonymous"><\/script>');
+    }
+  </script>
 
   <style>
-    :root {
-      --chalk: #ece9e1;
-      --chalk-soft: rgba(236, 233, 225, 0.76);
-      --chalk-muted: rgba(236, 233, 225, 0.5);
-      --mist-line: rgba(236, 233, 225, 0.24);
-    }
-
     * {
       box-sizing: border-box;
     }
@@ -40,496 +43,414 @@
       margin: 0;
       padding: 0;
       min-height: 100%;
-      font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
-      background-color: #0d131d;
-      color: var(--chalk);
+      background-color: #0e1622;
+      color: #ece9e1;
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
     }
 
-    .font-mono {
-      font-family: 'JetBrains Mono', monospace;
-    }
-
-    .font-stamp {
-      font-family: 'Cormorant Garamond', Georgia, serif;
-      letter-spacing: 0.02em;
-      text-shadow: 0 2px 18px rgba(236, 233, 225, 0.22), 0 2px 12px rgba(4, 7, 12, 0.95);
-    }
-
-    /* Мягкая тень текста для чёткой читаемости поверх неба и дымки без подложек */
-    .sky-text {
-      text-shadow: 0 2px 14px rgba(4, 7, 12, 0.96), 0 1px 3px rgba(0, 0, 0, 0.92);
-    }
-
-    /* ==========================================================================
-       СУМЕРЕЧНЫЙ LO-FI ФОН (СИНИЙ ЧАС, ДЕРЕВЬЯ, ТРАВА, ТУМАН, ПТИЦЫ И НОТЫ)
-       ========================================================================== */
-    .twilight-scene {
+    /* Фоновый холст: сумеречное небо, луна, дальний и средний лес, туман */
+    #twilightCanvas {
       position: fixed;
       inset: 0;
-      z-index: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
       pointer-events: none;
-      overflow: hidden;
-      background: linear-gradient(
-        180deg,
-        #0a0f18 0%,
-        #131d2d 24%,
-        #223146 52%,
-        #32455c 68%,
-        #1d2938 80%,
-        #0d141c 100%
-      );
     }
 
-    /* Холодное рассеянное свечение у линии горизонта */
-    .horizon-glow {
-      position: absolute;
-      left: -10%;
-      right: -10%;
-      top: 44%;
-      height: 30%;
-      background: radial-gradient(
-        ellipse at 50% 55%,
-        rgba(148, 174, 204, 0.28) 0%,
-        rgba(96, 121, 152, 0.12) 48%,
-        transparent 76%
-      );
-      filter: blur(22px);
-    }
-
-    /* Адаптивный холст многослойного леса, деревьев, травы и сидящей совы */
-    #landscapeCanvas {
-      position: absolute;
+    /* Слой переднего плана: густые деревья по краям, совы, трава и ноты (позади интерфейса) */
+    #foregroundCanvas {
+      position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
+      z-index: 5;
+      pointer-events: none;
     }
 
-    /* Плывущие слои вечернего тумана */
-    .mist-layer {
-      position: absolute;
-      inset: -10% -25%;
-      background:
-        radial-gradient(ellipse at 25% 64%, rgba(196, 212, 230, 0.11) 0%, transparent 55%),
-        radial-gradient(ellipse at 75% 60%, rgba(180, 198, 220, 0.10) 0%, transparent 52%),
-        radial-gradient(ellipse at 50% 72%, rgba(215, 226, 238, 0.08) 0%, transparent 60%);
-      filter: blur(26px);
-      animation: mistDrift 26s ease-in-out infinite alternate;
+    /* Мягкая текстовая тень для идеальной читаемости без рамок и подложек */
+    .mist-text {
+      text-shadow: 0 2px 14px rgba(8, 13, 21, 0.92), 0 1px 3px rgba(8, 13, 21, 0.95);
     }
 
-    .mist-layer-2 {
-      animation-duration: 34s;
-      animation-direction: alternate-reverse;
-      opacity: 0.75;
+    /* Невесомый контур дропзоны — только тонкий штрих на фоне неба */
+    .mist-dropzone {
+      border: 1px dashed rgba(236, 233, 225, 0.24);
+      background: rgba(13, 20, 31, 0.14);
+      transition: border-color 0.2s ease, background-color 0.2s ease;
     }
 
-    @keyframes mistDrift {
-      0% { transform: translateX(-3%) translateY(0px); }
-      100% { transform: translateX(3%) translateY(-8px); }
+    .mist-dropzone:hover,
+    .mist-dropzone.drag-active {
+      border-color: rgba(236, 233, 225, 0.65);
+      background: rgba(236, 233, 225, 0.05);
     }
 
-    /* Анимированный холст для птиц, пылинок и светящихся нот */
-    #atmosphereCanvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-    }
-
-    /* Лёгкое плёночное зерно и мягкая виньетка */
-    .film-grain {
-      position: absolute;
-      inset: 0;
-      opacity: 0.045;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
-    }
-
-    .vignette-overlay {
-      position: absolute;
-      inset: 0;
-      background: radial-gradient(circle at 50% 48%, transparent 52%, rgba(4, 7, 12, 0.65) 100%);
-    }
-
-    /* ==========================================================================
-       НЕВЕСОМЫЙ ИНТЕРФЕЙС БЕЗ РАМОК И ОКОН
-       ========================================================================== */
-    .mist-divider {
-      height: 1px;
-      width: 100%;
-      background: linear-gradient(
-        90deg,
-        transparent 0%,
-        rgba(236, 233, 225, 0.24) 20%,
-        rgba(236, 233, 225, 0.24) 80%,
-        transparent 100%
-      );
-    }
-
-    /* Зона перетаскивания без подложки */
-    .air-dropzone {
-      transition: transform 0.25s ease, opacity 0.25s ease;
-    }
-
-    .air-dropzone:hover .drop-icon-ring,
-    .air-dropzone.drag-active .drop-icon-ring {
-      border-color: rgba(236, 233, 225, 0.85);
-      background-color: rgba(236, 233, 225, 0.08);
-      transform: scale(1.05);
-    }
-
-    .drop-icon-ring {
-      border: 1px dashed rgba(236, 233, 225, 0.38);
-      transition: all 0.25s ease;
-    }
-
-    /* Минималистичные селекты и поля с нижним подчёркиванием */
-    .frameless-select,
-    .frameless-input {
-      background: transparent;
+    /* Прозрачные селекты в стиле текста */
+    .mist-select {
+      appearance: none;
+      background-color: transparent;
       border: none;
-      border-bottom: 1px solid rgba(236, 233, 225, 0.36);
-      color: var(--chalk);
-      padding: 3px 6px;
-      outline: none;
-      transition: border-color 0.2s ease, color 0.2s ease;
-    }
-
-    .frameless-select {
+      border-bottom: 1px solid rgba(236, 233, 225, 0.32);
+      color: #ece9e1;
+      padding: 2px 18px 2px 2px;
       cursor: pointer;
-      padding-right: 16px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ece9e1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 2px center;
+      transition: border-color 0.2s ease;
     }
 
-    .frameless-select option {
-      background-color: #111824;
+    .mist-select:hover,
+    .mist-select:focus {
+      outline: none;
+      border-bottom-color: #ece9e1;
+    }
+
+    .mist-select option {
+      background-color: #131d2b;
       color: #ece9e1;
     }
 
-    .frameless-select:hover,
-    .frameless-select:focus,
-    .frameless-input:focus {
-      border-bottom-color: var(--chalk);
-    }
-
-    .frameless-select:disabled {
-      opacity: 0.38;
-      cursor: not-allowed;
-    }
-
-    /* Невесомые переключатели аудиоэффектов для эдитов */
+    /* Тонкие текстовые чипы FX-пресетов */
     .fx-chip {
-      background: transparent;
       border-bottom: 1px solid transparent;
-      color: rgba(236, 233, 225, 0.55);
-      padding: 2px 2px;
+      color: rgba(236, 233, 225, 0.56);
+      padding-bottom: 2px;
+      transition: color 0.18s ease, border-color 0.18s ease;
       cursor: pointer;
-      transition: color 0.2s ease, border-color 0.2s ease, text-shadow 0.2s ease;
+      white-space: nowrap;
     }
 
     .fx-chip:hover {
-      color: rgba(236, 233, 225, 0.92);
+      color: rgba(236, 233, 225, 0.9);
     }
 
     .fx-chip.active {
-      color: var(--chalk);
-      border-bottom-color: var(--chalk);
-      text-shadow: 0 0 12px rgba(236, 233, 225, 0.5), 0 2px 10px rgba(4, 7, 11, 0.95);
+      color: #ffffff;
+      border-bottom-color: #ece9e1;
     }
 
-    /* Интерактивный холст звуковой волны для визуальной обрезки */
+    /* Главная кнопка действия: строгий контур без тяжёлого блока */
+    .mist-action-btn {
+      border: 1px solid rgba(236, 233, 225, 0.42);
+      background: rgba(15, 23, 36, 0.28);
+      color: #ece9e1;
+      transition: all 0.2s ease;
+    }
+
+    .mist-action-btn:hover:not(:disabled) {
+      border-color: #ece9e1;
+      background: rgba(236, 233, 225, 0.11);
+      color: #ffffff;
+    }
+
+    .mist-action-btn:disabled {
+      opacity: 0.34;
+      cursor: not-allowed;
+    }
+
+    /* Контейнер звуковой волны для обрезки */
     #waveformCanvas {
       width: 100%;
       height: 54px;
       display: block;
+      cursor: ew-resize;
       touch-action: none;
-      user-select: none;
-      cursor: pointer;
     }
 
-    /* Воздушная кнопка запуска */
-    .mist-action-btn {
-      background: rgba(236, 233, 225, 0.06);
-      border-top: 1px solid rgba(236, 233, 225, 0.28);
-      border-bottom: 1px solid rgba(236, 233, 225, 0.28);
-      color: var(--chalk);
-      transition: all 0.25s ease;
-    }
-
-    .mist-action-btn:hover:not(:disabled) {
-      background: rgba(236, 233, 225, 0.14);
-      border-color: rgba(236, 233, 225, 0.65);
-      letter-spacing: 0.08em;
-    }
-
-    .mist-action-btn:disabled {
-      opacity: 0.42;
-      cursor: not-allowed;
-    }
-
-    /* Пульсация логотипа */
-    @keyframes wavePulse {
-      0%, 100% { opacity: 0.92; }
-      50% { opacity: 1; filter: drop-shadow(0 0 6px rgba(255,255,255,0.45)); }
-    }
-
-    .logo-pulse {
-      animation: wavePulse 3.4s ease-in-out infinite;
-    }
-
-    /* Компактный тёмный аудиоплеер */
+    /* Минималистичный встроенный плеер */
     audio {
-      height: 32px;
+      height: 36px;
       width: 100%;
       filter: invert(0.92) hue-rotate(180deg) contrast(0.9);
       opacity: 0.88;
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col justify-center items-center px-4 py-6 relative selection:bg-[#ece9e1]/20 selection:text-white">
+<body class="min-h-screen flex flex-col justify-between items-center px-5 py-8 sm:py-12 selection:bg-[#ece9e1] selection:text-[#0e1622]">
 
-  <!-- СЛОЙ 1: СУМЕРЕЧНЫЙ ПЕЙЗАЖ С МНОГОСЛОЙНЫМ ЛЕСОМ, СОВАМИ, ТУМАНОМ И ПТИЦАМИ -->
-  <div class="twilight-scene" aria-hidden="true">
-    <div class="horizon-glow"></div>
+  <!-- Слой 1: сумеречное небо, звёзды, луна, дальние холмы, густой дальний/средний лес и дымка -->
+  <canvas id="twilightCanvas"></canvas>
 
-    <!-- Адаптивный холст леса, деревьев, травы и сидящей на ветке совы -->
-    <canvas id="landscapeCanvas"></canvas>
+  <!-- Слой 2: передний план (плакучие ивы, дубы, берёзы, подлесок, совы и трава) -->
+  <canvas id="foregroundCanvas"></canvas>
 
-    <!-- Слои плывущей дымки -->
-    <div class="mist-layer"></div>
-    <div class="mist-layer mist-layer-2"></div>
+  <!-- Центральный интерфейс (z-index: 10 — всегда поверх пейзажа и кликабелен) -->
+  <main class="relative z-10 w-full max-w-xl my-auto flex flex-col gap-7 mist-text">
 
-    <!-- Холст с летящей совой, вечерними птицами и редкими светящимися нотами -->
-    <canvas id="atmosphereCanvas"></canvas>
-
-    <!-- Плёночное зерно и виньетка -->
-    <div class="film-grain"></div>
-    <div class="vignette-overlay"></div>
-  </div>
-
-  <!-- СЛОЙ 2: НЕВЕСОМЫЙ ИНТЕРФЕЙС В ВОЗДУХЕ -->
-  <main class="relative z-10 w-full max-w-lg mx-auto flex flex-col gap-4 sky-text">
-
-    <!-- ШАПКА: Чёрный квадрат с белой волной + brainwave.mp3 -->
-    <header class="flex items-center justify-between px-1">
-      <div class="flex items-center gap-3.5">
-        <div class="w-11 h-11 rounded-xl bg-black border border-white/20 flex items-center justify-center shadow-lg logo-pulse shrink-0">
-          <svg class="w-7 h-7 text-white" viewBox="0 0 100 100" fill="none">
-            <path d="M14 52 H26 L33 37 L42 67 L50 24 L59 69 L67 41 L74 52 H86" stroke="currentColor" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </div>
+    <!-- ШАПКА -->
+    <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 border-b border-[#ece9e1]/15">
+      <div class="flex items-center gap-3">
+        <!-- Минималистичный логотип волны -->
+        <svg class="w-7 h-7 text-[#ece9e1] shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="4" y1="11" x2="4" y2="17" />
+          <line x1="9" y1="7" x2="9" y2="21" />
+          <line x1="14" y1="4" x2="14" y2="24" />
+          <line x1="19" y1="8" x2="19" y2="20" />
+          <line x1="24" y1="12" x2="24" y2="16" />
+        </svg>
         <div>
-          <h1 class="font-stamp text-3xl sm:text-[34px] font-semibold text-[#ece9e1] leading-none">
-            brainwave<span class="font-mono text-base sm:text-lg font-normal text-[#ece9e1]/75 ml-0.5">.mp3</span>
+          <h1 class="text-xl sm:text-2xl font-medium tracking-tight text-white leading-none">
+            brainwave<span class="text-[#ece9e1]/50 font-mono text-base sm:text-lg">.mp3</span>
           </h1>
-          <p class="font-mono text-xs text-[#ece9e1]/60 mt-1.5 tracking-wide">audio extractor // zero pixels</p>
+          <p class="font-mono text-[11px] text-[#ece9e1]/55 mt-1">
+            audio extractor // local browser engine
+          </p>
         </div>
       </div>
 
-      <span class="font-mono text-xs text-[#ece9e1]/60 tracking-wider">fast // local</span>
+      <span class="font-mono text-[11px] text-[#ece9e1]/45">
+        fast // offline-ready
+      </span>
     </header>
 
-    <div class="mist-divider"></div>
+    <!-- ЗОНА ЗАГРУЗКИ ВИДЕО -->
+    <section>
+      <input
+        id="fileInput"
+        type="file"
+        accept="video/*,.mp4,.mkv,.mov,.avi,.webm"
+        class="hidden"
+      />
 
-    <!-- ЗОНА ЗАГРУЗКИ ВИДЕО БЕЗ РАМКИ -->
-    <section id="dropZone" role="button" tabindex="0" aria-label="Загрузить видеофайл" class="air-dropzone cursor-pointer py-6 px-3 text-center select-none">
-      <input id="fileInput" type="file" accept="video/*,.mp4,.mkv,.mov,.avi,.webm,.flv,.wmv" class="hidden" />
-
-      <!-- Состояние до выбора файла -->
-      <div id="emptyDropState" class="flex flex-col items-center gap-3">
-        <div class="drop-icon-ring w-12 h-12 rounded-full flex items-center justify-center text-[#ece9e1]/90">
-          <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v11m0-11L8 8m4-4l4 4" />
-          </svg>
-        </div>
-        <div>
-          <p class="text-base sm:text-[17px] font-medium text-[#ece9e1] tracking-tight">перетащите видеофайл или выберите с устройства</p>
-          <p class="font-mono text-xs text-[#ece9e1]/55 mt-1.5 tracking-wider">mp4 · mkv · mov · avi · webm</p>
-        </div>
-      </div>
-
-      <!-- Состояние после выбора файла -->
-      <div id="selectedFileState" class="hidden flex flex-col items-center gap-2.5">
-        <div class="flex items-center justify-center gap-2.5 max-w-full">
-          <span class="w-2 h-2 rounded-full bg-[#ece9e1] animate-pulse shrink-0"></span>
-          <p id="fileNameDisplay" class="font-mono text-sm text-white truncate max-w-[300px]">video.mp4</p>
-        </div>
-        <div class="flex items-center gap-3 font-mono text-xs text-[#ece9e1]/65">
-          <span id="fileMetaDisplay">0 MB</span>
-          <span>·</span>
-          <button id="changeFileBtn" type="button" class="underline decoration-[#ece9e1]/45 hover:decoration-white hover:text-white transition-colors">
-            сменить файл
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- Компактное предпрослушивание/предпросмотр выбранного ролика -->
-    <div id="videoPreviewWrap" class="hidden px-1">
-      <video id="videoPreview" controls playsinline class="w-full max-h-40 rounded bg-black/50 object-contain"></video>
-    </div>
-
-    <div class="mist-divider"></div>
-
-    <!-- КОМПАКТНАЯ СТРОКА НАСТРОЕК (ФОРМАТ · БИТРЕЙТ · ОБРЕЗКА) -->
-    <section class="px-1 flex flex-wrap items-center justify-between gap-y-2.5 gap-x-4 font-mono text-sm">
-      <div class="flex items-center gap-4">
-        <label class="inline-flex items-center gap-2 text-[#ece9e1]/65">
-          <span class="text-xs">формат:</span>
-          <select id="formatSelect" class="frameless-select text-sm font-mono">
-            <option value="mp3" selected>mp3</option>
-            <option value="wav">wav</option>
-            <option value="m4a">m4a</option>
-            <option value="ogg">ogg</option>
-            <option value="flac">flac</option>
-          </select>
-        </label>
-
-        <label class="inline-flex items-center gap-2 text-[#ece9e1]/65">
-          <span class="text-xs">качество:</span>
-          <select id="bitrateSelect" class="frameless-select text-sm font-mono">
-            <option value="320k">320k</option>
-            <option value="256k">256k</option>
-            <option value="192k" selected>192k</option>
-            <option value="128k">128k</option>
-            <option value="96k">96k</option>
-          </select>
-        </label>
-      </div>
-
-      <button id="toggleTrimBtn" type="button" class="inline-flex items-center gap-1.5 text-sm text-[#ece9e1]/80 hover:text-white transition-colors">
-        <span>обрезка</span>
-        <svg id="trimChevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+      <div
+        id="dropZone"
+        role="button"
+        tabindex="0"
+        class="mist-dropzone rounded-sm px-6 py-9 sm:py-11 flex flex-col items-center justify-center text-center cursor-pointer"
+      >
+        <svg class="w-6 h-6 text-[#ece9e1]/75 mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
         </svg>
-      </button>
-    </section>
-
-    <!-- Раскрывающаяся панель визуальной обрезки по звуковой волне -->
-    <div id="trimPanel" class="hidden px-1 pt-1 flex flex-col gap-2.5 font-mono text-xs sm:text-[13px]">
-      <!-- Живая кардиограмма трека с перетаскиваемыми маркерами начала и конца -->
-      <div id="waveformContainer" class="relative w-full py-1">
-        <canvas id="waveformCanvas"></canvas>
-        <p id="waveformStatus" class="hidden text-center text-xs text-[#ece9e1]/55 py-2">
-          построение звуковой волны...
+        <p class="text-sm sm:text-base text-[#ece9e1]/90 font-normal">
+          перетащите видеофайл или выберите с устройства
+        </p>
+        <p class="font-mono text-[11px] text-[#ece9e1]/45 mt-1.5">
+          mp4 · mkv · mov · avi · webm
         </p>
       </div>
 
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5 text-[#ece9e1]/75">
-          <span>с</span>
-          <input id="startTimeInput" type="text" placeholder="00:00" class="frameless-input w-20 text-center text-sm" />
-          <span>до</span>
-          <input id="endTimeInput" type="text" placeholder="00:30" class="frameless-input w-20 text-center text-sm" />
-          <span id="trimDurationBadge" class="text-xs text-[#ece9e1]/50 pl-1"></span>
+      <!-- Информация о выбранном файле -->
+      <div id="fileInfoBar" class="hidden mt-3 flex items-center justify-between gap-3 text-xs font-mono text-[#ece9e1]/85">
+        <div class="truncate">
+          <span class="text-[#ece9e1]/45">файл:</span>
+          <span id="fileNameDisplay" class="text-white">video.mp4</span>
+          <span id="fileMetaDisplay" class="text-[#ece9e1]/50 ml-1.5"></span>
         </div>
-        <button id="resetTrimBtn" type="button" class="text-xs text-[#ece9e1]/55 hover:text-white transition-colors">
-          сбросить
+        <button
+          id="clearFileBtn"
+          type="button"
+          class="text-[#ece9e1]/50 hover:text-white transition-colors shrink-0 underline underline-offset-4"
+        >
+          убрать
         </button>
       </div>
-    </div>
-
-    <!-- СТРОКА ПРЕСЕТОВ ОБРАБОТКИ ЗВУКА ДЛЯ ЭДИТОВ (EDIT FX) -->
-    <section class="px-1 pt-0.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 font-mono text-[13px] sm:text-sm" aria-label="Аудиоэффекты">
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span class="text-xs text-[#ece9e1]/50 select-none">fx:</span>
-        <button type="button" data-fx="none" class="fx-chip active">оригинал</button>
-        <button type="button" data-fx="slowed" class="fx-chip">slowed + reverb</button>
-        <button type="button" data-fx="spedup" class="fx-chip">sped up</button>
-        <button type="button" data-fx="bass" class="fx-chip">bass boost</button>
-        <button type="button" data-fx="lofi" class="fx-chip">lo-fi</button>
-      </div>
-
-      <!-- Кнопка предпрослушивания выбранного отрезка с текущим FX -->
-      <button id="previewFxBtn" type="button" disabled class="inline-flex items-center gap-1.5 text-xs text-[#ece9e1]/75 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed transition-colors">
-        <svg id="previewFxIcon" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
-          <path d="M8 5v14l11-7z" />
-        </svg>
-        <span id="previewFxText">предпросмотр fx</span>
-      </button>
     </section>
 
-    <!-- Компактный плеер предпрослушивания выбранного отрезка и эффекта -->
-    <div id="fxPreviewWrap" class="hidden px-1 flex flex-col gap-1.5">
-      <div class="flex items-center justify-between font-mono text-[11px] text-[#ece9e1]/55">
-        <span id="fxPreviewLabel">предпросмотр отрезка с fx</span>
-        <button id="stopFxPreviewBtn" type="button" class="underline decoration-[#ece9e1]/40 hover:text-white transition-colors">
-          скрыть
+    <!-- ПАРАМЕТРЫ ИЗВЛЕЧЕНИЯ И ОБРЕЗКИ -->
+    <section class="flex flex-col gap-5">
+      <div class="flex flex-wrap items-center justify-between gap-4 font-mono text-xs sm:text-sm">
+        <div class="flex flex-wrap items-center gap-5">
+          <!-- Формат -->
+          <label class="flex items-center gap-2 text-[#ece9e1]/65">
+            <span>формат:</span>
+            <select id="formatSelect" class="mist-select font-mono text-white">
+              <option value="mp3" selected>mp3</option>
+              <option value="wav">wav</option>
+              <option value="m4a">m4a</option>
+              <option value="ogg">ogg</option>
+              <option value="flac">flac</option>
+            </select>
+          </label>
+
+          <!-- Качество / битрейт -->
+          <label id="bitrateWrapper" class="flex items-center gap-2 text-[#ece9e1]/65">
+            <span>качество:</span>
+            <select id="bitrateSelect" class="mist-select font-mono text-white">
+              <option value="128">128k</option>
+              <option value="192" selected>192k</option>
+              <option value="320">320k</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- Раскрытие звуковой волны для обрезки -->
+        <button
+          id="toggleTrimBtn"
+          type="button"
+          class="font-mono text-xs text-[#ece9e1]/75 hover:text-white transition-colors flex items-center gap-1.5"
+        >
+          <span>обрезка</span>
+          <span id="trimArrow" class="text-[10px] transition-transform duration-200">▾</span>
         </button>
       </div>
-      <audio id="fxPreviewPlayer" controls></audio>
-    </div>
 
-    <!-- КНОПКА ЗАПУСКА КОНВЕРТАЦИИ -->
-    <div class="pt-1.5">
-      <button id="extractBtn" type="button" disabled class="mist-action-btn w-full py-3 px-5 font-mono text-sm font-medium tracking-[0.12em] uppercase flex items-center justify-center gap-2">
+      <!-- Панель обрезки по звуковой волне -->
+      <div id="trimPanel" class="hidden flex-col gap-2 pt-1 border-t border-[#ece9e1]/10">
+        <div class="flex items-center justify-between font-mono text-[11px] text-[#ece9e1]/60">
+          <span>выделите нужный фрагмент на звуковой волне</span>
+          <span id="trimDurationBadge" class="text-[#ece9e1]/85">00:00 — 00:00</span>
+        </div>
+
+        <div class="relative py-1">
+          <canvas id="waveformCanvas"></canvas>
+        </div>
+
+        <div class="flex items-center justify-between font-mono text-[11px] text-[#ece9e1]/55">
+          <span>старт: <strong id="trimStartLabel" class="text-[#ece9e1] font-normal">00:00.0</strong></span>
+          <button id="resetTrimBtn" type="button" class="hover:text-white underline underline-offset-4">
+            сбросить границы
+          </button>
+          <span>конец: <strong id="trimEndLabel" class="text-[#ece9e1] font-normal">00:00.0</strong></span>
+        </div>
+      </div>
+
+      <!-- FX-ПРЕСЕТЫ И ПРЕДПРОСЛУШИВАНИЕ -->
+      <div class="flex flex-col gap-2.5">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-xs">
+          <span class="text-[#ece9e1]/50">fx:</span>
+          <div id="fxPresetGroup" class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <button type="button" data-fx="none" class="fx-chip active">оригинал</button>
+            <button type="button" data-fx="slowed" class="fx-chip">slowed + reverb</button>
+            <button type="button" data-fx="spedup" class="fx-chip">sped up</button>
+            <button type="button" data-fx="bass" class="fx-chip">bass boost</button>
+            <button type="button" data-fx="lofi" class="fx-chip">lo-fi</button>
+          </div>
+        </div>
+
+        <!-- Кнопка предпрослушивания эффекта -->
+        <div class="flex items-center justify-between gap-3 pt-0.5">
+          <button
+            id="previewFxBtn"
+            type="button"
+            disabled
+            class="font-mono text-xs text-[#ece9e1]/75 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed transition-colors flex items-center gap-1.5"
+          >
+            <span id="previewFxIcon">▸</span>
+            <span id="previewFxText">предпросмотр fx</span>
+          </button>
+          <span class="font-mono text-[11px] text-[#ece9e1]/40">
+            до 12 сек выбранного фрагмента
+          </span>
+        </div>
+
+        <!-- Встроенный мини-плеер для предпрослушивания FX -->
+        <div id="fxPreviewWrap" class="hidden pt-1">
+          <audio id="fxPreviewPlayer" controls preload="metadata"></audio>
+        </div>
+      </div>
+    </section>
+
+    <!-- КНОПКА ЗАПУСКА И ПРОГРЕСС -->
+    <section class="flex flex-col gap-3">
+      <button
+        id="extractBtn"
+        type="button"
+        disabled
+        class="mist-action-btn w-full py-3 px-6 font-mono text-sm tracking-wider uppercase cursor-pointer"
+      >
         <span id="extractBtnText">извлечь аудио</span>
       </button>
-    </div>
 
-    <!-- ПРОГРЕСС-БАР ОБРАБОТКИ -->
-    <div id="progressSection" class="hidden px-1 pt-1 flex flex-col gap-2">
-      <div class="flex items-center justify-between font-mono text-xs text-[#ece9e1]/80">
-        <span id="progressStatus">обработка...</span>
-        <span id="progressPercent">0%</span>
-      </div>
-      <div class="w-full h-[2px] bg-[#ece9e1]/15 overflow-hidden">
-        <div id="progressBar" class="h-full bg-[#ece9e1] transition-all duration-150" style="width: 0%"></div>
-      </div>
-    </div>
-
-    <!-- БЛОК ОШИБКИ (БЕЗ ALERT) -->
-    <div id="errorBox" class="hidden px-3 py-2.5 border-l-2 border-rose-400/80 bg-rose-950/30 font-mono text-xs sm:text-[13px] text-rose-200">
-      <p id="errorText">Ошибка обработки файла.</p>
-    </div>
-
-    <!-- ГОТОВЫЙ РЕЗУЛЬТАТ: АУДИОПЛЕЕР И СКАЧИВАНИЕ -->
-    <section id="resultSection" class="hidden pt-1 flex flex-col gap-3">
-      <div class="mist-divider"></div>
-
-      <div class="px-1 flex items-center justify-between font-mono text-xs text-[#ece9e1]/70">
-        <span>готово к сохранению</span>
-        <span id="resultMeta">MP3 · 0 MB</span>
+      <!-- Индикатор прогресса -->
+      <div id="progressContainer" class="hidden flex-col gap-1.5 font-mono text-xs">
+        <div class="flex justify-between text-[#ece9e1]/75">
+          <span id="progressStatus">декодирование аудиодорожки...</span>
+          <span id="progressPercent">0%</span>
+        </div>
+        <div class="w-full h-[2px] bg-[#ece9e1]/15 overflow-hidden">
+          <div id="progressBar" class="h-full bg-[#ece9e1] transition-all duration-150" style="width: 0%"></div>
+        </div>
       </div>
 
-      <audio id="audioPlayer" controls></audio>
-
-      <a id="downloadBtn" href="#" download="audio.mp3" class="mist-action-btn w-full py-2.5 px-5 font-mono text-sm font-medium text-center truncate hover:text-white">
-        <span id="downloadBtnText">скачать аудио</span>
-      </a>
+      <!-- Сообщение об ошибке -->
+      <div id="errorBox" class="hidden font-mono text-xs text-rose-300/95 pt-1">
+        <span id="errorText"></span>
+      </div>
     </section>
 
-    <!-- АККУРАТНАЯ АВТОРСКАЯ МЕТКА В ВОЗДУХЕ БЕЗ РАМОК -->
-    <footer class="pt-2 px-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 font-mono text-xs text-[#ece9e1]/45">
-      <span>brainwave.mp3 · created by <span class="text-[#ece9e1]/70">brainwave</span></span>
-      <span aria-hidden="true">·</span>
-      <a id="donateLink" href="https://www.donationalerts.com/r/mininu" target="_blank" rel="noopener noreferrer" title="Поддержать проект за благодарность на DonationAlerts" class="underline decoration-[#ece9e1]/25 underline-offset-4 text-[#ece9e1]/65 hover:text-[#ece9e1] hover:decoration-[#ece9e1]/75 transition-colors">
-        за благодарность
+    <!-- РЕЗУЛЬТАТ И СКАЧИВАНИЕ -->
+    <section id="resultSection" class="hidden flex-col gap-3 pt-2 border-t border-[#ece9e1]/15">
+      <div class="flex items-center justify-between font-mono text-xs text-[#ece9e1]/75">
+        <span>готово к сохранению</span>
+        <span id="resultMeta" class="text-[#ece9e1]/50">MP3 · 192k</span>
+      </div>
+
+      <audio id="audioPlayer" controls preload="metadata"></audio>
+
+      <a
+        id="downloadBtn"
+        href="#"
+        download="audio.mp3"
+        class="mist-action-btn w-full py-2.5 px-5 font-mono text-sm font-medium text-center truncate hover:text-white"
+      >
+        <span id="downloadBtnText">скачать аудио</span>
+      </a>
+
+      <!-- Нативное сохранение / отправка для смартфонов (iOS Safari, Android, WebView) -->
+      <button
+        id="shareSaveBtn"
+        type="button"
+        class="hidden w-full py-2 px-4 border border-[#ece9e1]/22 hover:border-[#ece9e1]/55 font-mono text-xs text-[#ece9e1]/80 hover:text-white transition-colors text-center"
+      >
+        сохранить в файлы / поделиться
+      </button>
+
+      <p id="mobileSaveHint" class="hidden font-mono text-[11px] text-[#ece9e1]/55 text-center leading-relaxed">
+        если встроенный браузер блокирует загрузку — нажмите «сохранить в файлы» выше или откройте сайт в Safari / Chrome
+      </p>
+    </section>
+
+    <!-- ПОДВАЛ БЕЗ РАМОК -->
+    <footer class="pt-4 text-center font-mono text-[11px] text-[#ece9e1]/40 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+      <span>brainwave.mp3 · локальная обработка без сервера</span>
+      <span>·</span>
+      <a
+        id="donateLink"
+        href="https://www.donationalerts.com/r/mininu"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-[#ece9e1]/60 hover:text-[#ece9e1] underline underline-offset-4 transition-colors"
+      >
+        в благодарность
       </a>
     </footer>
-
   </main>
 
   <script>
-    // ==========================================================================
-    // 1. АДАПТИВНЫЙ ГУСТОЙ СУМЕРЕЧНЫЙ ЛЕС, ЛУНА, ЗВЁЗДЫ, ТРАВА И СОВЫ
-    // ==========================================================================
-    (function initTwilightLandscape() {
-      const canvas = document.getElementById('landscapeCanvas');
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
+    (() => {
+      // =========================================================================
+      // 1. СУМЕРЕЧНЫЙ ПЕЙЗАЖ: ЛУНА, ГУСТОЙ ЛИСТВЕННЫЙ/БЕРЁЗОВЫЙ ЛЕС, ИВЫ, СОВЫ И ТРАВА
+      // =========================================================================
+      const bgCanvas = document.getElementById('twilightCanvas');
+      const bgCtx = bgCanvas.getContext('2d');
+      const fgCanvas = document.getElementById('foregroundCanvas');
+      const fgCtx = fgCanvas.getContext('2d');
+
+      const bgStaticLayer = document.createElement('canvas');
+      const bgStaticCtx = bgStaticLayer.getContext('2d');
+      const fgStaticLayer = document.createElement('canvas');
+      const fgStaticCtx = fgStaticLayer.getContext('2d');
 
       let width = 0;
       let height = 0;
-      let staticLayer = null;
-      let moonSprite = null;
-      let moonState = { x: 0, y: 0, r: 22 };
-      let skyStars = [];
-      let fieldTufts = [];
-      let grassBackLayer = [];
-      let grassFrontLayer = [];
-      let wildReeds = [];
-      let owlAnchors = [];
+      let dpr = 1;
 
-      function createRng(seed) {
+      let stars = [];
+      let shootingStars = [];
+      let nextShootingStarTime = 4;
+      let flyingOwls = [];
+      let perchedOwls = [];
+      let floatingMotes = [];
+      let grassBlades = [];
+      let meadowFlowers = [];
+
+      function seededRandom(seed) {
         let s = seed % 2147483647;
         if (s <= 0) s += 2147483646;
         return () => {
@@ -538,942 +459,869 @@
         };
       }
 
-      function buildMoonSprite(radius) {
-        const pad = Math.ceil(radius * 4.4);
-        const size = pad * 2;
-        const mCanvas = document.createElement('canvas');
-        mCanvas.width = size;
-        mCanvas.height = size;
-        const mCtx = mCanvas.getContext('2d');
-
-        const outerHalo = mCtx.createRadialGradient(pad, pad, radius * 0.9, pad, pad, pad);
-        outerHalo.addColorStop(0, 'rgba(232, 240, 252, 0.30)');
-        outerHalo.addColorStop(0.22, 'rgba(202, 218, 242, 0.14)');
-        outerHalo.addColorStop(0.55, 'rgba(164, 188, 220, 0.045)');
-        outerHalo.addColorStop(1, 'rgba(164, 188, 220, 0)');
-        mCtx.fillStyle = outerHalo;
-        mCtx.beginPath();
-        mCtx.arc(pad, pad, pad, 0, Math.PI * 2);
-        mCtx.fill();
-
-        const innerGlow = mCtx.createRadialGradient(pad, pad, radius * 0.85, pad, pad, radius * 1.45);
-        innerGlow.addColorStop(0, 'rgba(250, 248, 240, 0.42)');
-        innerGlow.addColorStop(1, 'rgba(250, 248, 240, 0)');
-        mCtx.fillStyle = innerGlow;
-        mCtx.beginPath();
-        mCtx.arc(pad, pad, radius * 1.45, 0, Math.PI * 2);
-        mCtx.fill();
-
-        mCtx.save();
-        mCtx.beginPath();
-        mCtx.arc(pad, pad, radius, 0, Math.PI * 2);
-        mCtx.clip();
-
-        const discGrad = mCtx.createRadialGradient(
-          pad - radius * 0.28,
-          pad - radius * 0.28,
-          radius * 0.08,
-          pad,
-          pad,
-          radius * 1.05
-        );
-        discGrad.addColorStop(0, '#fcfbf7');
-        discGrad.addColorStop(0.55, '#f1efe8');
-        discGrad.addColorStop(0.88, '#dfe5ef');
-        discGrad.addColorStop(1, '#cad4e3');
-        mCtx.fillStyle = discGrad;
-        mCtx.fillRect(pad - radius, pad - radius, radius * 2, radius * 2);
-
-        mCtx.fillStyle = 'rgba(148, 162, 184, 0.085)';
-        const maria = [
-          { dx: -0.24, dy: -0.18, rx: 0.30, ry: 0.20, rot: -0.35 },
-          { dx: 0.14, dy: -0.25, rx: 0.22, ry: 0.16, rot: 0.25 },
-          { dx: -0.06, dy: 0.20, rx: 0.26, ry: 0.17, rot: 0.3 },
-          { dx: 0.24, dy: 0.12, rx: 0.16, ry: 0.19, rot: -0.2 },
-        ];
-        for (const m of maria) {
-          mCtx.beginPath();
-          mCtx.ellipse(pad + m.dx * radius, pad + m.dy * radius, m.rx * radius, m.ry * radius, m.rot, 0, Math.PI * 2);
-          mCtx.fill();
-        }
-
-        mCtx.strokeStyle = 'rgba(255, 254, 249, 0.55)';
-        mCtx.lineWidth = 1.1;
-        mCtx.beginPath();
-        mCtx.arc(pad, pad, radius - 0.5, 0, Math.PI * 2);
-        mCtx.stroke();
-
-        mCtx.restore();
-        return { canvas: mCanvas, pad };
-      }
-
-      function drawConifer(targetCtx, x, baseY, treeHeight, treeWidth, color, rng, owlSide = 0) {
-        targetCtx.fillStyle = color;
-        targetCtx.strokeStyle = color;
-        const tiers = 7;
-        targetCtx.fillRect(x - treeWidth * 0.045, baseY - treeHeight * 0.94, treeWidth * 0.09, treeHeight * 0.96);
-
-        for (let t = 0; t < tiers; t++) {
-          const progress = t / (tiers - 1);
-          const tierTopY = baseY - treeHeight * (0.99 - progress * 0.58);
-          const tierBottomY = baseY - treeHeight * (0.75 - progress * 0.64);
-          const halfW = treeWidth * (0.18 + progress * 0.38) * (0.9 + rng() * 0.22);
-
-          targetCtx.beginPath();
-          targetCtx.moveTo(x, tierTopY);
-          targetCtx.lineTo(x - halfW, tierBottomY);
-          targetCtx.lineTo(x - halfW * 0.34, tierBottomY - (tierBottomY - tierTopY) * 0.16);
-          targetCtx.lineTo(x, tierBottomY - (tierBottomY - tierTopY) * 0.04);
-          targetCtx.lineTo(x + halfW * 0.34, tierBottomY - (tierBottomY - tierTopY) * 0.16);
-          targetCtx.lineTo(x + halfW, tierBottomY);
-          targetCtx.closePath();
-          targetCtx.fill();
-        }
-
-        if (owlSide !== 0) {
-          const by = baseY - treeHeight * 0.54;
-          const perchX = x + owlSide * treeWidth * 0.44;
-          const perchY = by - 3;
-          targetCtx.lineWidth = Math.max(2.6, treeWidth * 0.032);
-          targetCtx.lineCap = 'round';
-          targetCtx.beginPath();
-          targetCtx.moveTo(x, by + 4);
-          targetCtx.quadraticCurveTo(x + owlSide * treeWidth * 0.22, by + 5, perchX + owlSide * 10, perchY - 3);
-          targetCtx.stroke();
-
-          owlAnchors.push({
-            x: perchX,
-            y: perchY,
-            scale: Math.max(0.68, Math.min(0.95, width / 1200)),
-            phaseOffset: owlAnchors.length * 1.9,
-            blinkOffset: owlAnchors.length * 1.7,
+      // Плавная органическая крона лиственного дерева (единый контур без лишних линий)
+      function drawCanopyCluster(ctx, cx, cy, rx, ry, color, moonSide) {
+        const lobes = 9;
+        const pts = [];
+        for (let i = 0; i < lobes; i++) {
+          const ang = (i / lobes) * Math.PI * 2;
+          const wave = 0.90 + 0.14 * Math.sin(i * 2.3 + cx * 0.03);
+          pts.push({
+            x: cx + Math.cos(ang) * rx * wave,
+            y: cy + Math.sin(ang) * ry * wave
           });
         }
-      }
 
-      function drawOrganicFoliage(targetCtx, cx, cy, rx, ry, color, rng) {
-        targetCtx.fillStyle = color;
-        const lobes = 15;
-        targetCtx.beginPath();
-        for (let i = 0; i <= lobes; i++) {
-          const angle = (i / lobes) * Math.PI * 2;
-          const jitter = 0.8 + rng() * 0.42;
-          const px = cx + Math.cos(angle) * rx * jitter;
-          const py = cy + Math.sin(angle) * ry * jitter;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (let i = 0; i < lobes; i++) {
+          const curr = pts[i];
+          const next = pts[(i + 1) % lobes];
+          const midX = (curr.x + next.x) * 0.5;
+          const midY = (curr.y + next.y) * 0.5;
           if (i === 0) {
-            targetCtx.moveTo(px, py);
-          } else {
-            const prevAngle = ((i - 0.5) / lobes) * Math.PI * 2;
-            const ctrlJitter = 0.86 + rng() * 0.34;
-            const cpx = cx + Math.cos(prevAngle) * rx * ctrlJitter;
-            const cpy = cy + Math.sin(prevAngle) * ry * ctrlJitter;
-            targetCtx.quadraticCurveTo(cpx, cpy, px, py);
+            const prev = pts[lobes - 1];
+            ctx.moveTo((prev.x + curr.x) * 0.5, (prev.y + curr.y) * 0.5);
           }
+          ctx.quadraticCurveTo(curr.x, curr.y, midX, midY);
         }
-        targetCtx.closePath();
-        targetCtx.fill();
+        ctx.closePath();
+        ctx.fill();
+
+        // Мягкий лунный блик на верхней дуге кроны
+        if (moonSide !== 0) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(190, 210, 236, 0.13)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          const startAng = moonSide > 0 ? -Math.PI * 0.85 : -Math.PI * 0.65;
+          const endAng = moonSide > 0 ? -Math.PI * 0.25 : -Math.PI * 0.12;
+          ctx.ellipse(cx, cy, rx * 0.92, ry * 0.92, 0, startAng, endAng);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
-      function drawBroadleafTree(targetCtx, x, baseY, treeHeight, spread, color, rng, owlSide = 0) {
-        targetCtx.fillStyle = color;
-        targetCtx.strokeStyle = color;
-        targetCtx.lineCap = 'round';
+      // 1. Раскидистое лиственное дерево (дуб / клён) с ветвями и многослойной кроной
+      function drawLeafyTree(ctx, x, baseY, treeH, treeW, color, rng, owlDirection, moonSide) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
 
-        const topY = baseY - treeHeight;
-        const trunkBaseW = Math.max(6, spread * 0.088);
-        const lean = (rng() - 0.5) * spread * 0.12;
+        const trunkBotW = Math.max(6, treeW * 0.085);
+        const trunkTopY = baseY - treeH * 0.52;
+        const lean = (rng() - 0.5) * treeW * 0.08;
 
-        targetCtx.beginPath();
-        targetCtx.moveTo(x - trunkBaseW, baseY + 8);
-        targetCtx.quadraticCurveTo(x - trunkBaseW * 0.45 + lean * 0.5, baseY - treeHeight * 0.45, x + lean - trunkBaseW * 0.22, topY + treeHeight * 0.16);
-        targetCtx.lineTo(x + lean + trunkBaseW * 0.22, topY + treeHeight * 0.16);
-        targetCtx.quadraticCurveTo(x + trunkBaseW * 0.45 + lean * 0.5, baseY - treeHeight * 0.45, x + trunkBaseW, baseY + 8);
-        targetCtx.closePath();
-        targetCtx.fill();
+        // Ствол с плавным расширением у корней
+        ctx.beginPath();
+        ctx.moveTo(x - trunkBotW * 0.65, baseY + 8);
+        ctx.quadraticCurveTo(x - trunkBotW * 0.25, baseY - treeH * 0.24, x + lean - trunkBotW * 0.22, trunkTopY);
+        ctx.lineTo(x + lean + trunkBotW * 0.22, trunkTopY);
+        ctx.quadraticCurveTo(x + trunkBotW * 0.25, baseY - treeH * 0.24, x + trunkBotW * 0.65, baseY + 8);
+        ctx.closePath();
+        ctx.fill();
 
+        // Основные развилки ветвей
         const branchSpecs = [
-          { startRatio: 0.45, angle: -2.48, len: spread * 0.58, w: trunkBaseW * 0.46 },
-          { startRatio: 0.54, angle: -0.65, len: spread * 0.56, w: trunkBaseW * 0.44 },
-          { startRatio: 0.65, angle: -2.18, len: spread * 0.50, w: trunkBaseW * 0.36 },
-          { startRatio: 0.70, angle: -0.98, len: spread * 0.48, w: trunkBaseW * 0.36 },
-          { startRatio: 0.78, angle: -1.85, len: spread * 0.40, w: trunkBaseW * 0.30 },
-          { startRatio: 0.82, angle: -1.30, len: spread * 0.38, w: trunkBaseW * 0.28 },
+          { sx: x + lean, sy: baseY - treeH * 0.44, ex: x - treeW * 0.26, ey: baseY - treeH * 0.68, w: trunkBotW * 0.34 },
+          { sx: x + lean, sy: baseY - treeH * 0.48, ex: x + treeW * 0.27, ey: baseY - treeH * 0.70, w: trunkBotW * 0.34 },
+          { sx: x + lean, sy: baseY - treeH * 0.50, ex: x + lean * 1.4, ey: baseY - treeH * 0.80, w: trunkBotW * 0.30 }
         ];
 
         for (const b of branchSpecs) {
-          const sx = x + lean * b.startRatio;
-          const sy = baseY - treeHeight * b.startRatio;
-          const ex = sx + Math.cos(b.angle) * b.len;
-          const ey = sy + Math.sin(b.angle) * b.len;
-
-          targetCtx.lineWidth = Math.max(2, b.w);
-          targetCtx.beginPath();
-          targetCtx.moveTo(sx, sy);
-          targetCtx.quadraticCurveTo((sx + ex) * 0.5, sy - b.len * 0.12, ex, ey);
-          targetCtx.stroke();
-
-          drawOrganicFoliage(targetCtx, ex, ey, spread * 0.31, treeHeight * 0.15, color, rng);
+          ctx.lineWidth = Math.max(2.2, b.w);
+          ctx.beginPath();
+          ctx.moveTo(b.sx, b.sy);
+          ctx.quadraticCurveTo((b.sx + b.ex) * 0.5, b.sy - treeH * 0.08, b.ex, b.ey);
+          ctx.stroke();
         }
 
-        drawOrganicFoliage(targetCtx, x + lean, topY + treeHeight * 0.15, spread * 0.42, treeHeight * 0.19, color, rng);
+        // Многоярусная пышная крона
+        drawCanopyCluster(ctx, x - treeW * 0.24, baseY - treeH * 0.66, treeW * 0.25, treeH * 0.17, color, moonSide);
+        drawCanopyCluster(ctx, x + treeW * 0.25, baseY - treeH * 0.68, treeW * 0.25, treeH * 0.17, color, moonSide);
+        drawCanopyCluster(ctx, x + lean * 0.8, baseY - treeH * 0.80, treeW * 0.31, treeH * 0.21, color, moonSide);
+        drawCanopyCluster(ctx, x - treeW * 0.11, baseY - treeH * 0.74, treeW * 0.22, treeH * 0.15, color, 0);
+        drawCanopyCluster(ctx, x + treeW * 0.12, baseY - treeH * 0.75, treeW * 0.22, treeH * 0.15, color, 0);
 
-        if (owlSide !== 0) {
-          const bx = x + lean * 0.45;
-          const by = baseY - treeHeight * 0.45;
-          const perchX = bx + owlSide * spread * 0.54;
-          const perchY = by - treeHeight * 0.04;
+        // Ветка для совы
+        if (owlDirection !== 0) {
+          const branchY = baseY - treeH * 0.46;
+          const branchEndX = x + owlDirection * (treeW * 0.33);
+          ctx.lineWidth = Math.max(3, trunkBotW * 0.26);
+          ctx.beginPath();
+          ctx.moveTo(x + lean * 0.6, branchY + 5);
+          ctx.quadraticCurveTo((x + branchEndX) * 0.5, branchY - 2, branchEndX, branchY);
+          ctx.stroke();
 
-          targetCtx.lineWidth = Math.max(3.2, trunkBaseW * 0.36);
-          targetCtx.beginPath();
-          targetCtx.moveTo(bx, by);
-          targetCtx.quadraticCurveTo(bx + owlSide * spread * 0.28, by + 6, perchX + owlSide * 14, perchY - 4);
-          targetCtx.stroke();
+          perchedOwls.push({
+            x: branchEndX - owlDirection * 9,
+            y: branchY - 1,
+            scale: 0.78,
+            phase: rng() * Math.PI * 2,
+            blinkTimer: 2 + rng() * 5
+          });
+        }
 
-          targetCtx.lineWidth = 2;
-          targetCtx.beginPath();
-          targetCtx.moveTo(perchX + owlSide * 8, perchY - 2);
-          targetCtx.lineTo(perchX + owlSide * 22, perchY - 12);
-          targetCtx.stroke();
+        ctx.restore();
+      }
 
-          owlAnchors.push({
-            x: perchX,
-            y: perchY,
-            scale: Math.max(0.76, Math.min(1.08, width / 1100)),
-            phaseOffset: owlAnchors.length * 2.1,
-            blinkOffset: owlAnchors.length * 1.4,
+      // 2. Стройная берёза / высокое лесное дерево с тонким стволом и вытянутой кроной
+      function drawBirchTree(ctx, x, baseY, treeH, treeW, color, rng, moonSide) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineCap = 'round';
+
+        const sway = (rng() - 0.5) * treeW * 0.16;
+        const topY = baseY - treeH * 0.84;
+
+        ctx.lineWidth = Math.max(3, treeW * 0.048);
+        ctx.beginPath();
+        ctx.moveTo(x, baseY + 6);
+        ctx.quadraticCurveTo(x + sway * 0.45, baseY - treeH * 0.42, x + sway, topY);
+        ctx.stroke();
+
+        ctx.lineWidth = Math.max(1.6, treeW * 0.022);
+        ctx.beginPath();
+        ctx.moveTo(x + sway * 0.65, baseY - treeH * 0.56);
+        ctx.lineTo(x + sway * 0.65 - treeW * 0.16, baseY - treeH * 0.72);
+        ctx.moveTo(x + sway * 0.75, baseY - treeH * 0.64);
+        ctx.lineTo(x + sway * 0.75 + treeW * 0.16, baseY - treeH * 0.78);
+        ctx.stroke();
+
+        drawCanopyCluster(ctx, x + sway * 0.85, baseY - treeH * 0.82, treeW * 0.21, treeH * 0.19, color, moonSide);
+        drawCanopyCluster(ctx, x + sway * 0.65 - treeW * 0.12, baseY - treeH * 0.68, treeW * 0.17, treeH * 0.15, color, moonSide);
+        drawCanopyCluster(ctx, x + sway * 0.75 + treeW * 0.12, baseY - treeH * 0.71, treeW * 0.17, treeH * 0.15, color, 0);
+
+        // Тонкие светлые отметины на коре
+        ctx.fillStyle = 'rgba(205, 218, 235, 0.13)';
+        for (let k = 0; k < 5; k++) {
+          const frac = 0.12 + k * 0.11;
+          const bx = x + sway * frac;
+          const by = baseY - treeH * frac;
+          ctx.fillRect(bx - 1.5, by, 3, 1.3);
+        }
+
+        ctx.restore();
+      }
+
+      // 3. Плакучая ива с ниспадающими ветвями для краёв сцены
+      function drawWillowTree(ctx, x, baseY, treeH, treeW, color, rng, moonSide) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineCap = 'round';
+
+        const trunkBotW = Math.max(6, treeW * 0.08);
+        const crownY = baseY - treeH * 0.66;
+
+        ctx.beginPath();
+        ctx.moveTo(x - trunkBotW * 0.6, baseY + 8);
+        ctx.quadraticCurveTo(x - trunkBotW * 0.2, baseY - treeH * 0.3, x - trunkBotW * 0.22, crownY);
+        ctx.lineTo(x + trunkBotW * 0.22, crownY);
+        ctx.quadraticCurveTo(x + trunkBotW * 0.2, baseY - treeH * 0.3, x + trunkBotW * 0.6, baseY + 8);
+        ctx.closePath();
+        ctx.fill();
+
+        drawCanopyCluster(ctx, x, crownY - treeH * 0.06, treeW * 0.36, treeH * 0.20, color, moonSide);
+
+        const strands = 11;
+        for (let i = 0; i < strands; i++) {
+          const t = (i / (strands - 1)) * 2 - 1;
+          const sx = x + t * treeW * 0.34;
+          const sy = crownY - treeH * 0.04 + Math.abs(t) * 8;
+          const dropH = treeH * (0.30 + (1 - Math.abs(t) * 0.45) * 0.18 + rng() * 0.06);
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.quadraticCurveTo(sx + t * 8, sy + dropH * 0.55, sx + t * 4, sy + dropH);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function buildMeadow(rng) {
+        grassBlades = [];
+        meadowFlowers = [];
+        const bladeCount = Math.max(115, Math.floor(width / 8));
+        for (let i = 0; i < bladeCount; i++) {
+          const x = (i / bladeCount) * width + (rng() - 0.5) * 14;
+          const edgeFactor = Math.abs(x / width - 0.5) * 2;
+          const baseH = (12 + rng() * 24) * (0.72 + edgeFactor * 0.58);
+          grassBlades.push({
+            x,
+            h: baseH,
+            lean: (rng() - 0.5) * 10,
+            phase: rng() * Math.PI * 2,
+            speed: 0.9 + rng() * 0.8,
+            shade: rng() > 0.45 ? '#121d2d' : '#172538',
+            hasSeedHead: rng() > 0.84
+          });
+        }
+
+        const flowerCount = Math.max(12, Math.floor(width / 95));
+        for (let i = 0; i < flowerCount; i++) {
+          const side = i % 2 === 0 ? rng() * 0.34 : 0.66 + rng() * 0.34;
+          meadowFlowers.push({
+            x: side * width,
+            h: 18 + rng() * 20,
+            phase: rng() * Math.PI * 2,
+            glow: 0.25 + rng() * 0.35
           });
         }
       }
 
-      function buildNaturalMeadow(rng, horizonY) {
-        fieldTufts = [];
-        grassBackLayer = [];
-        grassFrontLayer = [];
-        wildReeds = [];
+      function rebuildStaticScene() {
+        bgStaticLayer.width = width * dpr;
+        bgStaticLayer.height = height * dpr;
+        bgStaticCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        const tuftCount = Math.max(36, Math.floor(width / 22));
-        for (let i = 0; i < tuftCount; i++) {
-          const tx = rng() * width;
-          const ty = horizonY + 26 + rng() * Math.max(30, height - horizonY - 75);
-          const depthScale = Math.max(0.45, Math.min(1.2, (ty - horizonY) / Math.max(80, height - horizonY)));
-          const blades = [];
-          const count = 3 + Math.floor(rng() * 4);
-          for (let b = 0; b < count; b++) {
-            blades.push({
-              dx: (b - count / 2) * (1.8 * depthScale),
-              h: (6 + rng() * 10) * depthScale,
-              lean: ((b / Math.max(1, count - 1)) - 0.5) * 9 * depthScale + (rng() - 0.5) * 4,
-            });
+        fgStaticLayer.width = width * dpr;
+        fgStaticLayer.height = height * dpr;
+        fgStaticCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const rng = seededRandom(8421);
+        perchedOwls = [];
+
+        // 1. Сумеречный градиент неба
+        const skyGrad = bgStaticCtx.createLinearGradient(0, 0, 0, height);
+        skyGrad.addColorStop(0.0, '#0c131f');
+        skyGrad.addColorStop(0.42, '#172335');
+        skyGrad.addColorStop(0.76, '#27374d');
+        skyGrad.addColorStop(1.0, '#131d2c');
+        bgStaticCtx.fillStyle = skyGrad;
+        bgStaticCtx.fillRect(0, 0, width, height);
+
+        // 2. Мягкое свечение на горизонте
+        const horizonY = height * 0.78;
+        const horizonGlow = bgStaticCtx.createRadialGradient(
+          width * 0.5,
+          horizonY,
+          10,
+          width * 0.5,
+          horizonY,
+          width * 0.65
+        );
+        horizonGlow.addColorStop(0, 'rgba(136, 158, 189, 0.14)');
+        horizonGlow.addColorStop(1, 'rgba(136, 158, 189, 0)');
+        bgStaticCtx.fillStyle = horizonGlow;
+        bgStaticCtx.fillRect(0, 0, width, height);
+
+        // 3. Полная луна с тёплой дымкой
+        const moonX = width * 0.19;
+        const moonY = height * 0.19;
+        const moonR = Math.min(width, height) * 0.036;
+
+        const moonHalo = bgStaticCtx.createRadialGradient(moonX, moonY, moonR * 0.5, moonX, moonY, moonR * 6.5);
+        moonHalo.addColorStop(0, 'rgba(236, 233, 225, 0.22)');
+        moonHalo.addColorStop(0.45, 'rgba(182, 198, 222, 0.07)');
+        moonHalo.addColorStop(1, 'rgba(182, 198, 222, 0)');
+        bgStaticCtx.fillStyle = moonHalo;
+        bgStaticCtx.beginPath();
+        bgStaticCtx.arc(moonX, moonY, moonR * 6.5, 0, Math.PI * 2);
+        bgStaticCtx.fill();
+
+        bgStaticCtx.fillStyle = 'rgba(241, 238, 230, 0.9)';
+        bgStaticCtx.beginPath();
+        bgStaticCtx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
+        bgStaticCtx.fill();
+
+        bgStaticCtx.fillStyle = 'rgba(195, 200, 212, 0.24)';
+        bgStaticCtx.beginPath();
+        bgStaticCtx.arc(moonX - moonR * 0.28, moonY - moonR * 0.15, moonR * 0.24, 0, Math.PI * 2);
+        bgStaticCtx.arc(moonX + moonR * 0.22, moonY + moonR * 0.25, moonR * 0.17, 0, Math.PI * 2);
+        bgStaticCtx.fill();
+
+        // 4. Мягкий силуэт дальних холмов
+        bgStaticCtx.fillStyle = 'rgba(32, 46, 65, 0.68)';
+        bgStaticCtx.beginPath();
+        bgStaticCtx.moveTo(0, horizonY + 18);
+        for (let x = 0; x <= width + 40; x += 40) {
+          const wave = Math.sin(x * 0.004) * 12 + Math.cos(x * 0.01) * 6;
+          bgStaticCtx.lineTo(x, horizonY - 4 + wave);
+        }
+        bgStaticCtx.lineTo(width, height);
+        bgStaticCtx.lineTo(0, height);
+        bgStaticCtx.closePath();
+        bgStaticCtx.fill();
+
+        // 5. ПЛОТНЫЙ ДАЛЬНИЙ ЛИСТВЕННЫЙ ЛЕС В ДЫМКЕ
+        const distantClusters = Math.max(46, Math.floor(width / 24));
+        for (let i = 0; i <= distantClusters; i++) {
+          const cx = (i / distantClusters) * width + (rng() - 0.5) * 14;
+          const hillWave = Math.sin(cx * 0.004) * 10;
+          const cy = horizonY + 10 + hillWave + (rng() - 0.5) * 8;
+          const rx = 22 + rng() * 22;
+          const ry = 18 + rng() * 20;
+          drawCanopyCluster(bgStaticCtx, cx, cy, rx, ry, 'rgba(25, 38, 55, 0.82)', 0);
+        }
+
+        // Высокие дальние деревья по всему горизонту (берёзы и раскидистые кроны)
+        const horizonTrees = Math.max(26, Math.floor(width / 38));
+        for (let i = 0; i < horizonTrees; i++) {
+          const tx = (i / horizonTrees) * width + (rng() - 0.5) * 24;
+          const th = height * (0.14 + rng() * 0.12);
+          const tw = Math.min(115, width * 0.12) * (0.75 + rng() * 0.45);
+          if (i % 3 === 0) {
+            drawBirchTree(bgStaticCtx, tx, horizonY + 34, th * 1.12, tw * 0.85, 'rgba(22, 34, 50, 0.84)', rng, 0);
+          } else {
+            drawLeafyTree(bgStaticCtx, tx, horizonY + 36, th, tw, 'rgba(22, 34, 50, 0.84)', rng, 0, 0);
           }
-          fieldTufts.push({ x: tx, y: ty, blades, phase: rng() * Math.PI * 2 });
         }
 
-        function generateClusteredGrass(targetArray, clusterStep, minH, maxH, minW, maxW) {
-          for (let cx = -12; cx <= width + 16; cx += clusterStep * (0.65 + rng() * 0.7)) {
-            const normX = Math.max(0, Math.min(1, cx / Math.max(1, width)));
-            const edgeBoost = Math.pow(Math.abs(normX - 0.5) * 2, 1.3);
-            const bladesInClump = 4 + Math.floor(rng() * 6);
+        // Земля на дальнем плане
+        const groundGrad = bgStaticCtx.createLinearGradient(0, horizonY + 38, 0, height);
+        groundGrad.addColorStop(0, '#142030');
+        groundGrad.addColorStop(1, '#0d1520');
+        bgStaticCtx.fillStyle = groundGrad;
+        bgStaticCtx.beginPath();
+        bgStaticCtx.moveTo(0, horizonY + 56);
+        bgStaticCtx.quadraticCurveTo(width * 0.5, horizonY + 38, width, horizonY + 54);
+        bgStaticCtx.lineTo(width, height);
+        bgStaticCtx.lineTo(0, height);
+        bgStaticCtx.closePath();
+        bgStaticCtx.fill();
 
-            for (let b = 0; b < bladesInClump; b++) {
-              const fanRatio = bladesInClump > 1 ? b / (bladesInClump - 1) - 0.5 : 0;
-              const bx = cx + fanRatio * (6 + rng() * 7) + (rng() - 0.5) * 3;
-              const h = (minH + rng() * (maxH - minH)) * (0.78 + edgeBoost * 0.68);
-              const baseW = minW + rng() * (maxW - minW);
-              const naturalFan = fanRatio * (18 + rng() * 16) + (rng() - 0.5) * 10;
-              const tipDroop = naturalFan * (0.35 + rng() * 0.45);
+        // 6. СРЕДНИЙ ПЛАН ЛЕСА (много разнообразных деревьев за слоем тумана)
+        const isNarrow = width < 640;
+        const isWide = width >= 960;
 
-              targetArray.push({
-                x: bx,
-                h,
-                w: baseW,
-                lean: naturalFan,
-                droop: tipDroop,
-                phase: rng() * Math.PI * 2,
-                stiffness: 0.75 + rng() * 0.55,
-              });
-            }
+        const midLeftPositions = isNarrow ? [0.02, 0.12, 0.22] : [0.02, 0.09, 0.16, 0.23, 0.30];
+        midLeftPositions.forEach((pos, idx) => {
+          const tx = width * pos + (rng() - 0.5) * 14;
+          const th = height * (0.26 + rng() * 0.13);
+          const tw = Math.min(165, width * 0.18) * (0.8 + rng() * 0.35);
+          if (idx % 2 === 1) {
+            drawBirchTree(bgStaticCtx, tx, horizonY + 46, th * 1.08, tw * 0.9, '#172538', rng, 1);
+          } else {
+            drawLeafyTree(bgStaticCtx, tx, horizonY + 48, th, tw, '#162335', rng, 0, 1);
           }
-        }
-
-        generateClusteredGrass(grassBackLayer, 14, 18, 42, 0.8, 1.45);
-        generateClusteredGrass(grassFrontLayer, 11, 22, 56, 0.75, 1.55);
-
-        const reedCount = Math.max(16, Math.floor(width / 55));
-        for (let i = 0; i < reedCount; i++) {
-          const rx = (i / reedCount) * width + (rng() - 0.5) * 35;
-          const normX = Math.max(0, Math.min(1, rx / Math.max(1, width)));
-          const edgeBoost = Math.pow(Math.abs(normX - 0.5) * 2, 1.25);
-          const rh = (46 + edgeBoost * 54) * (0.8 + rng() * 0.45);
-          const lean = (rng() - 0.5) * 26;
-          wildReeds.push({
-            x: rx,
-            h: rh,
-            lean,
-            phase: rng() * Math.PI * 2,
-            headLen: 9 + rng() * 8,
-            headType: rng() > 0.45 ? 'foxtail' : 'panicle',
-          });
-        }
-      }
-
-      function buildStaticLandscape() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        width = window.innerWidth;
-        height = window.innerHeight;
-
-        canvas.width = Math.floor(width * dpr);
-        canvas.height = Math.floor(height * dpr);
-
-        staticLayer = document.createElement('canvas');
-        staticLayer.width = canvas.width;
-        staticLayer.height = canvas.height;
-        const sCtx = staticLayer.getContext('2d');
-        sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-        const rng = createRng(42077);
-        const horizonY = height * 0.65;
-        owlAnchors = [];
-
-        const starCount = Math.max(65, Math.min(135, Math.floor((width * height) / 10500)));
-        skyStars = Array.from({ length: starCount }, () => {
-          const sy = Math.pow(rng(), 1.35) * (height * 0.46);
-          const heightFade = Math.pow(Math.max(0, 1 - sy / (height * 0.48)), 1.45);
-          const isBright = rng() > 0.86;
-          return {
-            x: rng() * width,
-            y: sy + 6,
-            r: isBright ? 1.15 + rng() * 0.55 : 0.45 + rng() * 0.65,
-            baseAlpha: (isBright ? 0.55 + rng() * 0.35 : 0.22 + rng() * 0.38) * heightFade,
-            speed: 0.9 + rng() * 2.1,
-            phase: rng() * Math.PI * 2,
-            bright: isBright,
-            tint: rng() > 0.72 ? '214, 228, 252' : '244, 240, 228',
-          };
         });
 
-        const moonRadius = Math.max(20, Math.min(30, width * 0.024));
-        moonState = {
-          x: width < 640 ? width * 0.78 : width * 0.24,
-          y: height * 0.15,
-          r: moonRadius,
-        };
-        moonSprite = buildMoonSprite(moonRadius);
-
-        sCtx.fillStyle = '#182434';
-        sCtx.beginPath();
-        sCtx.moveTo(0, horizonY + 14);
-        for (let x = 0; x <= width + 40; x += 36) {
-          const wave = Math.sin(x * 0.006) * 11 + Math.cos(x * 0.015) * 7;
-          sCtx.lineTo(x, horizonY - 10 + wave);
-        }
-        sCtx.lineTo(width, height);
-        sCtx.lineTo(0, height);
-        sCtx.closePath();
-        sCtx.fill();
-
-        const farStep = 13;
-        for (let x = -12; x <= width + 24; x += farStep) {
-          const h = 44 + rng() * 48;
-          const w = 20 + rng() * 16;
-          drawConifer(sCtx, x + (rng() - 0.5) * 8, horizonY + 10, h, w, '#141f2d', rng);
-        }
-
-        if (width > 420) {
-          const p1x = width * 0.72;
-          const p2x = width * 0.87;
-          sCtx.strokeStyle = 'rgba(24, 35, 50, 0.52)';
-          sCtx.lineWidth = 1.3;
-          [p1x, p2x].forEach((px, idx) => {
-            const top = horizonY - (idx === 0 ? 54 : 46);
-            sCtx.beginPath();
-            sCtx.moveTo(px, horizonY + 4);
-            sCtx.lineTo(px, top);
-            sCtx.moveTo(px - 10, top + 9);
-            sCtx.lineTo(px + 10, top + 9);
-            sCtx.moveTo(px - 7, top + 18);
-            sCtx.lineTo(px + 7, top + 18);
-            sCtx.stroke();
-          });
-          sCtx.lineWidth = 0.8;
-          sCtx.beginPath();
-          sCtx.moveTo(p1x - 10, horizonY - 45);
-          sCtx.quadraticCurveTo((p1x + p2x) * 0.5, horizonY - 32, p2x - 10, horizonY - 37);
-          sCtx.stroke();
-        }
-
-        const midTreesCount = Math.max(30, Math.floor(width / 28));
-        for (let i = 0; i < midTreesCount; i++) {
-          const norm = i / Math.max(1, midTreesCount - 1);
-          const edgeFactor = Math.pow(Math.abs(norm - 0.5) * 2, 1.15);
-          const x = norm * width + (rng() - 0.5) * 22;
-          const treeH = (82 + edgeFactor * 145) * (0.85 + rng() * 0.35);
-          const treeW = treeH * (0.44 + rng() * 0.14);
-          const shade = i % 2 === 0 ? '#0e1621' : '#111a27';
-
-          if (i % 4 === 1) {
-            drawOrganicFoliage(sCtx, x, horizonY + 8 - treeH * 0.38, treeW * 0.65, treeH * 0.34, shade, rng);
-            sCtx.fillStyle = shade;
-            sCtx.fillRect(x - 3, horizonY - treeH * 0.38, 6, treeH * 0.45);
+        const midRightPositions = isNarrow ? [0.78, 0.88, 0.98] : [0.70, 0.77, 0.84, 0.91, 0.98];
+        midRightPositions.forEach((pos, idx) => {
+          const tx = width * pos + (rng() - 0.5) * 14;
+          const th = height * (0.26 + rng() * 0.13);
+          const tw = Math.min(165, width * 0.18) * (0.8 + rng() * 0.35);
+          if (idx % 2 === 0) {
+            drawBirchTree(bgStaticCtx, tx, horizonY + 46, th * 1.08, tw * 0.9, '#172538', rng, -1);
           } else {
-            drawConifer(sCtx, x, horizonY + 20 + edgeFactor * 14, treeH, treeW, shade, rng);
+            drawLeafyTree(bgStaticCtx, tx, horizonY + 48, th, tw, '#162335', rng, 0, -1);
           }
-        }
+        });
 
-        sCtx.fillStyle = '#0c131d';
-        sCtx.beginPath();
-        sCtx.moveTo(0, horizonY + 12);
-        sCtx.quadraticCurveTo(width * 0.35, horizonY + 2, width * 0.7, horizonY + 14);
-        sCtx.lineTo(width, horizonY + 10);
-        sCtx.lineTo(width, height);
-        sCtx.lineTo(0, height);
-        sCtx.closePath();
-        sCtx.fill();
-
-        sCtx.fillStyle = '#090e16';
-        sCtx.beginPath();
-        sCtx.moveTo(0, horizonY + 58);
-        sCtx.quadraticCurveTo(width * 0.5, horizonY + 38, width, horizonY + 54);
-        sCtx.lineTo(width, height);
-        sCtx.lineTo(0, height);
-        sCtx.closePath();
-        sCtx.fill();
-
-        const isNarrow = width < 640;
-
-        drawConifer(sCtx, isNarrow ? width * 0.01 : width * 0.02, horizonY + 42, height * 0.46, Math.min(165, width * 0.22), '#080c13', rng);
-        drawBroadleafTree(
-          sCtx,
-          isNarrow ? width * 0.04 : width * 0.07,
-          horizonY + 54,
-          height * (isNarrow ? 0.45 : 0.55),
-          Math.min(275, width * (isNarrow ? 0.38 : 0.25)),
-          '#070b11',
+        // 7. ПЕРЕДНИЙ ПЛАН: густой обрамляющий лес по краям (дубы, берёзы, плакучие ивы и подлесок)
+        // Левый фланг
+        drawWillowTree(
+          fgStaticCtx,
+          isNarrow ? width * -0.04 : width * 0.01,
+          horizonY + 58,
+          height * (isNarrow ? 0.44 : 0.54),
+          Math.min(220, width * (isNarrow ? 0.28 : 0.23)),
+          '#101926',
           rng,
           1
         );
-        drawConifer(sCtx, isNarrow ? width * 0.12 : width * 0.15, horizonY + 38, height * 0.38, Math.min(145, width * 0.18), '#070b11', rng);
-        drawBroadleafTree(
-          sCtx,
-          isNarrow ? width * 0.17 : width * 0.21,
-          horizonY + 46,
-          height * (isNarrow ? 0.34 : 0.42),
-          Math.min(210, width * (isNarrow ? 0.28 : 0.19)),
-          '#090e16',
+        drawLeafyTree(
+          fgStaticCtx,
+          isNarrow ? width * 0.06 : width * 0.11,
+          horizonY + 52,
+          height * (isNarrow ? 0.38 : 0.48),
+          Math.min(205, width * (isNarrow ? 0.25 : 0.21)),
+          '#131f2f',
           rng,
-          0
+          1,
+          1
         );
-        if (!isNarrow) {
-          drawConifer(sCtx, width * 0.26, horizonY + 28, height * 0.28, Math.min(115, width * 0.14), '#0a1019', rng);
+        drawBirchTree(
+          fgStaticCtx,
+          isNarrow ? width * 0.13 : width * 0.18,
+          horizonY + 46,
+          height * (isNarrow ? 0.34 : 0.44),
+          Math.min(155, width * (isNarrow ? 0.18 : 0.15)),
+          '#162436',
+          rng,
+          1
+        );
+        if (isWide) {
+          drawLeafyTree(
+            fgStaticCtx,
+            width * 0.24,
+            horizonY + 44,
+            height * 0.33,
+            Math.min(150, width * 0.15),
+            '#18273b',
+            rng,
+            0,
+            1
+          );
         }
 
-        drawConifer(sCtx, isNarrow ? width * 0.99 : width * 0.98, horizonY + 42, height * 0.48, Math.min(170, width * 0.22), '#080c13', rng);
-        drawBroadleafTree(
-          sCtx,
-          isNarrow ? width * 0.96 : width * 0.92,
-          horizonY + 50,
-          height * (isNarrow ? 0.47 : 0.57),
-          Math.min(285, width * (isNarrow ? 0.40 : 0.26)),
-          '#070b11',
+        // Правый фланг
+        drawWillowTree(
+          fgStaticCtx,
+          isNarrow ? width * 1.04 : width * 0.99,
+          horizonY + 58,
+          height * (isNarrow ? 0.45 : 0.55),
+          Math.min(220, width * (isNarrow ? 0.28 : 0.23)),
+          '#101926',
           rng,
           -1
         );
-        drawConifer(
-          sCtx,
-          isNarrow ? width * 0.87 : width * 0.84,
-          horizonY + 36,
-          height * 0.39,
-          Math.min(150, width * 0.18),
-          '#070b11',
+        drawLeafyTree(
+          fgStaticCtx,
+          isNarrow ? width * 0.94 : width * 0.89,
+          horizonY + 50,
+          height * (isNarrow ? 0.39 : 0.49),
+          Math.min(205, width * (isNarrow ? 0.25 : 0.21)),
+          '#131f2f',
           rng,
-          isNarrow ? 0 : -1
+          -1,
+          -1
         );
-        drawBroadleafTree(
-          sCtx,
-          isNarrow ? width * 0.82 : width * 0.78,
-          horizonY + 44,
-          height * (isNarrow ? 0.35 : 0.43),
-          Math.min(215, width * (isNarrow ? 0.28 : 0.19)),
-          '#090e16',
+        drawBirchTree(
+          fgStaticCtx,
+          isNarrow ? width * 0.87 : width * 0.82,
+          horizonY + 46,
+          height * (isNarrow ? 0.35 : 0.45),
+          Math.min(155, width * (isNarrow ? 0.18 : 0.15)),
+          '#162436',
           rng,
-          0
+          -1
         );
-        if (!isNarrow) {
-          drawConifer(sCtx, width * 0.73, horizonY + 26, height * 0.27, Math.min(110, width * 0.13), '#0a1019', rng);
-        }
-
-        buildNaturalMeadow(rng, horizonY);
-      }
-
-      function drawSkyCelestials(timeSec) {
-        for (const s of skyStars) {
-          if (s.baseAlpha <= 0.02) continue;
-          const twinkle = 0.72 + 0.28 * Math.sin(timeSec * s.speed + s.phase);
-          const alpha = s.baseAlpha * twinkle;
-
-          ctx.fillStyle = `rgba(${s.tint}, ${alpha.toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-          ctx.fill();
-
-          if (s.bright) {
-            ctx.strokeStyle = `rgba(${s.tint}, ${(alpha * 0.42).toFixed(3)})`;
-            ctx.lineWidth = 0.6;
-            const arm = s.r * 2.8;
-            ctx.beginPath();
-            ctx.moveTo(s.x - arm, s.y);
-            ctx.lineTo(s.x + arm, s.y);
-            ctx.moveTo(s.x, s.y - arm);
-            ctx.lineTo(s.x, s.y + arm);
-            ctx.stroke();
-          }
-        }
-
-        if (moonSprite && moonSprite.canvas) {
-          ctx.drawImage(
-            moonSprite.canvas,
-            moonState.x - moonSprite.pad,
-            moonState.y - moonSprite.pad
+        if (isWide) {
+          drawLeafyTree(
+            fgStaticCtx,
+            width * 0.76,
+            horizonY + 44,
+            height * 0.34,
+            Math.min(150, width * 0.15),
+            '#18273b',
+            rng,
+            0,
+            -1
           );
         }
+
+        // Низкий лесной подлесок у нижних углов
+        for (let b = 0; b < 6; b++) {
+          const leftSide = b < 3;
+          const bx = leftSide ? width * (0.02 + b * 0.06) : width * (0.98 - (b - 3) * 0.06);
+          drawCanopyCluster(fgStaticCtx, bx, height - 10, 38 + rng() * 24, 26 + rng() * 16, '#111b29', leftSide ? 1 : -1);
+        }
+
+        buildMeadow(rng);
       }
 
-      function drawPerchedOwls(timeSec) {
-        if (!owlAnchors.length) return;
+      function initDynamicEntities() {
+        const rng = seededRandom(5193);
 
-        for (const anchor of owlAnchors) {
-          const { x, y, scale, phaseOffset, blinkOffset } = anchor;
-          const blinkCycle = (timeSec + blinkOffset) % 5.6;
-          const isBlinking = blinkCycle > 5.3 && blinkCycle < 5.48;
-          const headTilt = Math.sin(timeSec * 0.65 + phaseOffset) * 0.09;
-
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.scale(scale, scale);
-
-          ctx.fillStyle = '#070b11';
-
-          ctx.beginPath();
-          ctx.moveTo(-4, 2);
-          ctx.lineTo(4, 2);
-          ctx.lineTo(7, 17);
-          ctx.lineTo(-2, 16);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.beginPath();
-          ctx.moveTo(-11, 2);
-          ctx.bezierCurveTo(-14, -10, -11, -24, -4, -28);
-          ctx.lineTo(5, -28);
-          ctx.bezierCurveTo(12, -23, 13, -9, 9, 2);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.save();
-          ctx.translate(0, -29);
-          ctx.rotate(headTilt);
-
-          ctx.beginPath();
-          ctx.moveTo(-9, 3);
-          ctx.quadraticCurveTo(-10, -7, -8, -13);
-          ctx.lineTo(-3, -9);
-          ctx.quadraticCurveTo(0, -10, 3, -9);
-          ctx.lineTo(8, -13);
-          ctx.quadraticCurveTo(10, -7, 9, 3);
-          ctx.closePath();
-          ctx.fill();
-
-          if (!isBlinking) {
-            ctx.fillStyle = 'rgba(234, 225, 186, 0.88)';
-            ctx.shadowColor = 'rgba(234, 225, 186, 0.72)';
-            ctx.shadowBlur = 6;
-            ctx.beginPath();
-            ctx.arc(-3.6, -4.2, 1.55, 0, Math.PI * 2);
-            ctx.arc(3.4, -4.2, 1.55, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.restore();
-
-          ctx.fillStyle = '#070b11';
-          ctx.beginPath();
-          ctx.arc(-4, 1.5, 2.1, 0, Math.PI * 2);
-          ctx.arc(4, 1.5, 2.1, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.restore();
-        }
-      }
-
-      function drawForegroundGrass(timeSec) {
-        if (!width || !height) return;
-
-        ctx.lineCap = 'round';
-        for (const tuft of fieldTufts) {
-          const sway = Math.sin(timeSec * 1.45 + tuft.phase + tuft.x * 0.004) * 3.2;
-          ctx.strokeStyle = 'rgba(20, 31, 45, 0.72)';
-          ctx.lineWidth = 1.05;
-          for (const blade of tuft.blades) {
-            const bx = tuft.x + blade.dx;
-            const tipX = bx + blade.lean * 0.55 + sway;
-            const tipY = tuft.y - blade.h;
-            ctx.beginPath();
-            ctx.moveTo(bx, tuft.y);
-            ctx.quadraticCurveTo(bx + blade.lean * 0.25 + sway * 0.4, tuft.y - blade.h * 0.55, tipX, tipY);
-            ctx.stroke();
-          }
+        stars = [];
+        const starCount = Math.min(85, Math.floor((width * height) / 17000));
+        for (let i = 0; i < starCount; i++) {
+          stars.push({
+            x: rng() * width,
+            y: rng() * (height * 0.56),
+            r: 0.6 + rng() * 1.1,
+            phase: rng() * Math.PI * 2,
+            speed: 0.7 + rng() * 1.4,
+            alpha: 0.25 + rng() * 0.55
+          });
         }
 
-        const backBaseY = height - 4;
-        for (const g of grassBackLayer) {
-          const windWave = Math.sin(timeSec * 1.7 + g.phase + g.x * 0.005) * (6.5 * g.stiffness);
-          const tipX = g.x + g.lean + windWave;
-          const tipY = backBaseY - g.h;
-          const ctrlX = g.x + g.lean * 0.42 + windWave * 0.45;
-          const ctrlY = backBaseY - g.h * 0.62;
-
-          ctx.fillStyle = '#0c1420';
-          ctx.beginPath();
-          ctx.moveTo(g.x - g.w * 0.65, backBaseY + 2);
-          ctx.quadraticCurveTo(ctrlX - g.w * 0.2, ctrlY, tipX + g.droop * 0.2, tipY);
-          ctx.quadraticCurveTo(ctrlX + g.w * 0.25, ctrlY, g.x + g.w * 0.65, backBaseY + 2);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        const frontBaseY = height + 1;
-        for (const g of grassFrontLayer) {
-          const windWave = Math.sin(timeSec * 2.05 + g.phase + g.x * 0.006) * (8.5 * g.stiffness);
-          const tipX = g.x + g.lean + windWave;
-          const tipY = frontBaseY - g.h;
-          const ctrlX = g.x + g.lean * 0.48 + windWave * 0.52;
-          const ctrlY = frontBaseY - g.h * 0.64;
-
-          ctx.fillStyle = '#060a10';
-          ctx.beginPath();
-          ctx.moveTo(g.x - g.w * 0.72, frontBaseY + 2);
-          ctx.quadraticCurveTo(ctrlX - g.w * 0.22, ctrlY, tipX + g.droop * 0.25, tipY);
-          ctx.quadraticCurveTo(ctrlX + g.w * 0.26, ctrlY, g.x + g.w * 0.72, frontBaseY + 2);
-          ctx.closePath();
-          ctx.fill();
-
-          if (g.h > 36 && g.stiffness > 0.95) {
-            ctx.strokeStyle = 'rgba(182, 202, 226, 0.14)';
-            ctx.lineWidth = 0.75;
-            ctx.beginPath();
-            ctx.moveTo(ctrlX, ctrlY);
-            ctx.lineTo(tipX + g.droop * 0.25, tipY);
-            ctx.stroke();
+        flyingOwls = [
+          {
+            x: width * 0.25,
+            y: height * 0.16,
+            vx: 15,
+            baseY: height * 0.16,
+            ampY: 11,
+            freqY: 0.48,
+            wingPhase: 0.4,
+            wingSpeed: 3.1,
+            scale: 0.85,
+            alpha: 0.46
+          },
+          {
+            x: width * 0.76,
+            y: height * 0.23,
+            vx: -12,
+            baseY: height * 0.23,
+            ampY: 9,
+            freqY: 0.42,
+            wingPhase: 2.3,
+            wingSpeed: 2.8,
+            scale: 0.7,
+            alpha: 0.36
           }
-        }
+        ];
 
-        for (const reed of wildReeds) {
-          const sway = Math.sin(timeSec * 1.55 + reed.phase + reed.x * 0.004) * 10;
-          const baseY = height + 1;
-          const midX = reed.x + reed.lean * 0.45 + sway * 0.45;
-          const midY = baseY - reed.h * 0.55;
-          const topX = reed.x + reed.lean + sway;
-          const topY = baseY - reed.h;
-
-          ctx.strokeStyle = '#060a10';
-          ctx.lineWidth = 1.25;
-          ctx.beginPath();
-          ctx.moveTo(reed.x, baseY + 2);
-          ctx.quadraticCurveTo(midX, midY, topX, topY);
-          ctx.stroke();
-
-          ctx.save();
-          ctx.translate(topX, topY);
-          ctx.rotate((reed.lean + sway) * 0.015);
-          ctx.fillStyle = '#070b12';
-          if (reed.headType === 'foxtail') {
-            ctx.beginPath();
-            ctx.ellipse(0, -reed.headLen * 0.45, 2.2, reed.headLen * 0.5, 0.12, 0, Math.PI * 2);
-            ctx.fill();
-          } else {
-            for (let k = 0; k < 5; k++) {
-              const ky = -k * (reed.headLen * 0.22);
-              const spread = (k % 2 === 0 ? 1 : -1) * (2.6 + (4 - k) * 0.4);
-              ctx.beginPath();
-              ctx.ellipse(spread * 0.5, ky, 2.2, 1.1, spread * 0.12, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-          ctx.restore();
+        floatingMotes = [];
+        const moteCount = Math.min(18, Math.max(9, Math.floor(width / 95)));
+        for (let i = 0; i < moteCount; i++) {
+          floatingMotes.push({
+            x: rng() * width,
+            y: height * (0.28 + rng() * 0.64),
+            vy: -(4 + rng() * 6),
+            driftAmp: 7 + rng() * 12,
+            driftFreq: 0.4 + rng() * 0.5,
+            phase: rng() * Math.PI * 2,
+            size: 4 + rng() * 2.5,
+            alpha: 0.14 + rng() * 0.22,
+            isDouble: rng() > 0.58
+          });
         }
       }
 
-      function renderLandscape(now) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, width, height);
-
-        const timeSec = now * 0.001;
-        drawSkyCelestials(timeSec);
-
-        if (staticLayer) {
-          ctx.drawImage(staticLayer, 0, 0, width, height);
-        }
-
-        drawPerchedOwls(timeSec);
-        drawForegroundGrass(timeSec);
-
-        requestAnimationFrame(renderLandscape);
-      }
-
-      buildStaticLandscape();
-      window.addEventListener('resize', buildStaticLandscape);
-      requestAnimationFrame(renderLandscape);
-    })();
-
-    // ==========================================================================
-    // 2. АТМОСФЕРНЫЙ ХОЛСТ: ПАРЯЩАЯ СОВА, ЛЕТУЧИЕ МЫШИ, ПТИЦЫ И НОТЫ
-    // ==========================================================================
-    (function initAtmosphereCanvas() {
-      const canvas = document.getElementById('atmosphereCanvas');
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-
-      let width = 0;
-      let height = 0;
-
-      const flyingOwls = [
-        { xRatio: 0.22, yRatio: 0.24, speedX: 0.011, ampY: 14, freqY: 0.9, wingSpeed: 5.4, scale: 0.92, phase: 0.4 },
-        { xRatio: 0.76, yRatio: 0.19, speedX: -0.0095, ampY: 16, freqY: 0.78, wingSpeed: 4.9, scale: 0.82, phase: 2.1 },
-        { xRatio: 0.52, yRatio: 0.29, speedX: 0.008, ampY: 11, freqY: 1.05, wingSpeed: 5.8, scale: 0.68, phase: 3.7 },
-      ];
-
-      const bats = Array.from({ length: 12 }, (_, idx) => ({
-        xRatio: ((idx * 0.087 + 0.05) % 0.92) + 0.04,
-        yRatio: 0.21 + (idx % 4) * 0.065,
-        speedX: (idx % 2 === 0 ? 1 : -1) * (0.016 + (idx % 5) * 0.003),
-        bobAmp: 9 + (idx % 4) * 4,
-        bobFreq: 1.8 + (idx % 3) * 0.5,
-        flapSpeed: 13.5 + (idx % 4) * 1.8,
-        scale: 0.52 + (idx % 3) * 0.14,
-        phase: idx * 0.95,
-      }));
-
-      const distantBirds = Array.from({ length: 7 }, (_, idx) => ({
-        xRatio: 0.34 + idx * 0.055,
-        yRatio: 0.34 + (idx % 3) * 0.03,
-        speedX: 0.0065,
-        flapSpeed: 4.2 + (idx % 3) * 0.5,
-        scale: 0.55 + (idx % 2) * 0.12,
-        phase: idx * 0.75,
-      }));
-
-      const notes = Array.from({ length: 9 }, (_, idx) => ({
-        xRatio: 0.12 + (idx * 0.095) % 0.78,
-        yRatio: 0.42 + (idx % 4) * 0.11,
-        vy: 0.007 + (idx % 3) * 0.0025,
-        driftAmp: 12 + (idx % 3) * 6,
-        driftFreq: 0.7 + (idx % 4) * 0.2,
-        size: 9 + (idx % 3) * 2.5,
-        phase: idx * 1.1,
-        doubleNote: idx % 2 === 0,
-      }));
-
-      function resizeAtmo() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      function resizeScene() {
         width = window.innerWidth;
         height = window.innerHeight;
-        canvas.width = Math.floor(width * dpr);
-        canvas.height = Math.floor(height * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        bgCanvas.width = width * dpr;
+        bgCanvas.height = height * dpr;
+        bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        fgCanvas.width = width * dpr;
+        fgCanvas.height = height * dpr;
+        fgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        rebuildStaticScene();
+        initDynamicEntities();
       }
 
-      function drawSoaringOwl(owl, timeSec) {
-        const span = ((timeSec * owl.speedX + owl.xRatio) % 1.24 + 1.24) % 1.24 - 0.12;
-        const dir = owl.speedX >= 0 ? 1 : -1;
-        const px = span * width;
-        const py = owl.yRatio * height + Math.sin(timeSec * owl.freqY + owl.phase) * owl.ampY;
-        const flap = Math.sin(timeSec * owl.wingSpeed + owl.phase);
-        const wingLift = flap * 13;
+      function drawPerchedOwl(ctx, owl, time, dt) {
+        owl.blinkTimer -= dt;
+        let isBlinking = false;
+        if (owl.blinkTimer <= 0) {
+          isBlinking = true;
+          if (owl.blinkTimer <= -0.16) {
+            owl.blinkTimer = 3.5 + ((Math.sin(time + owl.phase) + 1) * 2.5);
+          }
+        }
+
+        const tilt = Math.sin(time * 0.6 + owl.phase) * 0.05;
 
         ctx.save();
-        ctx.translate(px, py);
-        ctx.scale(owl.scale * dir, owl.scale);
+        ctx.translate(owl.x, owl.y);
+        ctx.scale(owl.scale, owl.scale);
 
-        ctx.fillStyle = 'rgba(8, 12, 20, 0.88)';
+        ctx.fillStyle = '#0f1825';
         ctx.beginPath();
-        ctx.moveTo(-4, 0);
-        ctx.quadraticCurveTo(-18, -14 - wingLift, -34, -4 - wingLift * 1.15);
-        ctx.quadraticCurveTo(-24, 3 - wingLift * 0.55, -12, 2 - wingLift * 0.25);
-        ctx.lineTo(-4, 3);
-        ctx.moveTo(4, 0);
-        ctx.quadraticCurveTo(18, -14 - wingLift, 34, -4 - wingLift * 1.15);
-        ctx.quadraticCurveTo(24, 3 - wingLift * 0.55, 12, 2 - wingLift * 0.25);
-        ctx.lineTo(4, 3);
+        ctx.ellipse(0, -11, 7.5, 11, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.beginPath();
-        ctx.ellipse(0, 1, 5.5, 3.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.moveTo(4, 0);
-        ctx.lineTo(10, 1);
-        ctx.lineTo(4, 2.5);
+        ctx.moveTo(-4, -1);
+        ctx.lineTo(0, 6);
+        ctx.lineTo(4, -1);
         ctx.closePath();
         ctx.fill();
 
-        ctx.restore();
-      }
-
-      function drawBat(bat, timeSec) {
-        const span = ((timeSec * bat.speedX + bat.xRatio) % 1.2 + 1.2) % 1.2 - 0.1;
-        const dir = bat.speedX >= 0 ? 1 : -1;
-        const px = span * width;
-        const py = bat.yRatio * height + Math.sin(timeSec * bat.bobFreq + bat.phase) * bat.bobAmp;
-        const flap = Math.sin(timeSec * bat.flapSpeed + bat.phase);
-        const wingY = flap * 9.5;
-
         ctx.save();
-        ctx.translate(px, py);
-        ctx.scale(bat.scale * dir, bat.scale);
+        ctx.translate(0, -21);
+        ctx.rotate(tilt);
 
-        ctx.fillStyle = 'rgba(7, 11, 18, 0.92)';
         ctx.beginPath();
-        ctx.moveTo(-2.5, -1);
-        ctx.lineTo(-4, -5);
-        ctx.lineTo(-1, -3);
-        ctx.lineTo(1, -3);
-        ctx.lineTo(4, -5);
-        ctx.lineTo(2.5, -1);
-        ctx.lineTo(13, -7 - wingY);
-        ctx.lineTo(16, 1 - wingY * 0.5);
-        ctx.lineTo(10, -1 - wingY * 0.4);
-        ctx.lineTo(8, 3 - wingY * 0.2);
-        ctx.lineTo(3, 1);
-        ctx.lineTo(-3, 1);
-        ctx.lineTo(-8, 3 - wingY * 0.2);
-        ctx.lineTo(-10, -1 - wingY * 0.4);
-        ctx.lineTo(-16, 1 - wingY * 0.5);
-        ctx.lineTo(-13, -7 - wingY);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.restore();
-      }
-
-      function drawDistantBird(bird, timeSec) {
-        const span = ((timeSec * bird.speedX + bird.xRatio) % 1.16 + 1.16) % 1.16 - 0.08;
-        const px = span * width;
-        const py = bird.yRatio * height + Math.sin(timeSec * 0.8 + bird.phase) * 5;
-        const wing = Math.sin(timeSec * bird.flapSpeed + bird.phase) * 5.5;
-
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.scale(bird.scale, bird.scale);
-        ctx.strokeStyle = 'rgba(12, 19, 29, 0.72)';
-        ctx.lineWidth = 1.4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(-9, -2 - wing);
-        ctx.quadraticCurveTo(-4, -5 - wing * 0.5, 0, 0);
-        ctx.quadraticCurveTo(4, -5 - wing * 0.5, 9, -2 - wing);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      function drawFloatingNote(note, timeSec) {
-        const life = ((timeSec * note.vy + note.yRatio) % 0.65 + 0.65) % 0.65;
-        const py = (0.86 - life) * height;
-        const px = note.xRatio * width + Math.sin(timeSec * note.driftFreq + note.phase) * note.driftAmp;
-        const fade = Math.sin((life / 0.65) * Math.PI);
-        const alpha = Math.max(0, Math.min(0.42, fade * 0.42));
-        if (alpha <= 0.01) return;
-
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.rotate(Math.sin(timeSec * 0.9 + note.phase) * 0.14);
-        ctx.strokeStyle = `rgba(236, 233, 225, ${alpha.toFixed(3)})`;
-        ctx.fillStyle = `rgba(236, 233, 225, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = 1.4;
-
-        const s = note.size;
-        ctx.beginPath();
-        ctx.ellipse(-s * 0.25, 0, s * 0.26, s * 0.18, -0.3, 0, Math.PI * 2);
+        ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(0, -s * 1.15);
-        ctx.quadraticCurveTo(s * 0.45, -s * 0.95, s * 0.45, -s * 0.62);
-        ctx.stroke();
+        ctx.moveTo(-6, -3);
+        ctx.lineTo(-7.5, -9.5);
+        ctx.lineTo(-2.5, -5.5);
+        ctx.moveTo(6, -3);
+        ctx.lineTo(7.5, -9.5);
+        ctx.lineTo(2.5, -5.5);
+        ctx.fill();
 
-        if (note.doubleNote) {
+        if (!isBlinking) {
+          ctx.fillStyle = 'rgba(232, 208, 134, 0.72)';
           ctx.beginPath();
-          ctx.ellipse(s * 0.45, -s * 0.22, s * 0.24, s * 0.17, -0.3, 0, Math.PI * 2);
+          ctx.arc(-2.5, -0.5, 1.35, 0, Math.PI * 2);
+          ctx.arc(2.5, -0.5, 1.35, 0, Math.PI * 2);
           ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo(s * 0.68, -s * 0.22);
-          ctx.lineTo(s * 0.68, -s * 1.25);
-          ctx.moveTo(0, -s * 1.15);
-          ctx.lineTo(s * 0.68, -s * 1.25);
-          ctx.stroke();
         }
         ctx.restore();
+        ctx.restore();
       }
 
-      function renderAtmo(now) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const timeSec = now * 0.001;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, width, height);
+      function drawFlyingOwl(ctx, owl) {
+        const flap = Math.sin(owl.wingPhase);
+        const dir = owl.vx >= 0 ? 1 : -1;
 
-        for (const n of notes) drawFloatingNote(n, timeSec);
-        for (const b of distantBirds) drawDistantBird(b, timeSec);
-        for (const bat of bats) drawBat(bat, timeSec);
-        for (const owl of flyingOwls) drawSoaringOwl(owl, timeSec);
+        ctx.save();
+        ctx.translate(owl.x, owl.y);
+        ctx.scale(owl.scale * dir, owl.scale);
+        ctx.strokeStyle = `rgba(16, 25, 38, ${owl.alpha + 0.25})`;
+        ctx.fillStyle = `rgba(16, 25, 38, ${owl.alpha + 0.25})`;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
 
-        requestAnimationFrame(renderAtmo);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(6.5, -0.8, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        const wingTipY = -12 * flap;
+        const midY = -6 * flap;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(1, -1);
+        ctx.quadraticCurveTo(-4, midY - 2, -16, wingTipY);
+        ctx.stroke();
+
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(2, 0);
+        ctx.quadraticCurveTo(-2, midY + 2, -12, wingTipY + 3);
+        ctx.stroke();
+
+        ctx.restore();
       }
 
-      resizeAtmo();
-      window.addEventListener('resize', resizeAtmo);
-      requestAnimationFrame(renderAtmo);
-    })();
+      function drawMeadow(ctx, time) {
+        const wind = Math.sin(time * 0.85) * 0.6 + Math.sin(time * 1.9) * 0.4;
 
-    // ==========================================================================
-    // 3. ЛОКАЛЬНОЕ ИЗВЛЕЧЕНИЕ АУДИО, ВОЛНА ОБРЕЗКИ, ЭФФЕКТЫ И ПРЕДПРОСЛУШКА
-    // ==========================================================================
-    (function initAudioExtractorApp() {
+        for (let i = 0; i < grassBlades.length; i++) {
+          const b = grassBlades[i];
+          const sway = Math.sin(time * b.speed + b.phase) * 3.5 + wind * 3.2;
+          const tipX = b.x + b.lean + sway;
+          const tipY = height - b.h;
+
+          ctx.strokeStyle = b.shade;
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.moveTo(b.x, height + 2);
+          ctx.quadraticCurveTo(b.x + sway * 0.35, height - b.h * 0.55, tipX, tipY);
+          ctx.stroke();
+
+          if (b.hasSeedHead) {
+            ctx.fillStyle = 'rgba(182, 200, 224, 0.14)';
+            ctx.beginPath();
+            ctx.ellipse(tipX, tipY, 1.3, 3.2, 0.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        for (let i = 0; i < meadowFlowers.length; i++) {
+          const f = meadowFlowers[i];
+          const sway = Math.sin(time * 1.1 + f.phase) * 3 + wind * 2.5;
+          const fx = f.x + sway;
+          const fy = height - f.h;
+
+          ctx.strokeStyle = '#152234';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(f.x, height);
+          ctx.quadraticCurveTo(f.x + sway * 0.4, height - f.h * 0.5, fx, fy);
+          ctx.stroke();
+
+          ctx.fillStyle = `rgba(218, 225, 236, ${f.glow})`;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function drawMusicMote(ctx, m) {
+        ctx.save();
+        ctx.translate(m.x, m.y);
+        ctx.fillStyle = `rgba(236, 233, 225, ${m.alpha})`;
+        ctx.strokeStyle = `rgba(236, 233, 225, ${m.alpha})`;
+        ctx.lineWidth = 1.1;
+
+        const r = m.size * 0.45;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.25, r * 0.9, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(r * 1.05, 0);
+        ctx.lineTo(r * 1.05, -m.size * 2.3);
+        ctx.stroke();
+
+        if (m.isDouble) {
+          const dx = m.size * 1.4;
+          ctx.beginPath();
+          ctx.ellipse(dx, -m.size * 0.25, r * 1.25, r * 0.9, -0.35, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(dx + r * 1.05, -m.size * 0.25);
+          ctx.lineTo(dx + r * 1.05, -m.size * 2.55);
+          ctx.lineTo(r * 1.05, -m.size * 2.3);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(r * 1.05, -m.size * 2.3);
+          ctx.quadraticCurveTo(r * 2.6, -m.size * 1.8, r * 2.1, -m.size * 1.1);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      let lastTimestamp = performance.now();
+
+      function animateTwilight(now) {
+        const dt = Math.min((now - lastTimestamp) / 1000, 0.1);
+        lastTimestamp = now;
+        const time = now * 0.001;
+
+        // 1. Дальний и средний слой пейзажа
+        bgCtx.clearRect(0, 0, width, height);
+        bgCtx.drawImage(bgStaticLayer, 0, 0, width, height);
+
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          const twinkle = 0.55 + 0.45 * Math.sin(time * s.speed + s.phase);
+          bgCtx.fillStyle = `rgba(236, 233, 225, ${s.alpha * twinkle})`;
+          bgCtx.beginPath();
+          bgCtx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          bgCtx.fill();
+        }
+
+        nextShootingStarTime -= dt;
+        if (nextShootingStarTime <= 0 && shootingStars.length === 0) {
+          shootingStars.push({
+            x: width * (0.25 + Math.random() * 0.55),
+            y: height * (0.06 + Math.random() * 0.18),
+            vx: -260 - Math.random() * 110,
+            vy: 115 + Math.random() * 55,
+            life: 0,
+            maxLife: 0.75
+          });
+          nextShootingStarTime = 13 + Math.random() * 14;
+        }
+
+        for (let i = shootingStars.length - 1; i >= 0; i--) {
+          const st = shootingStars[i];
+          st.life += dt;
+          st.x += st.vx * dt;
+          st.y += st.vy * dt;
+          const progress = st.life / st.maxLife;
+          if (progress >= 1) {
+            shootingStars.splice(i, 1);
+            continue;
+          }
+          const alpha = Math.sin(progress * Math.PI) * 0.55;
+          const tailX = st.x - st.vx * 0.14;
+          const tailY = st.y - st.vy * 0.14;
+          const grad = bgCtx.createLinearGradient(st.x, st.y, tailX, tailY);
+          grad.addColorStop(0, `rgba(236, 233, 225, ${alpha})`);
+          grad.addColorStop(1, 'rgba(236, 233, 225, 0)');
+          bgCtx.strokeStyle = grad;
+          bgCtx.lineWidth = 1.3;
+          bgCtx.beginPath();
+          bgCtx.moveTo(st.x, st.y);
+          bgCtx.lineTo(tailX, tailY);
+          bgCtx.stroke();
+        }
+
+        for (let i = 0; i < flyingOwls.length; i++) {
+          const owl = flyingOwls[i];
+          owl.x += owl.vx * dt;
+          owl.wingPhase += owl.wingSpeed * dt;
+          owl.y = owl.baseY + Math.sin(time * owl.freqY + i * 2) * owl.ampY;
+
+          if (owl.vx > 0 && owl.x > width + 50) owl.x = -50;
+          if (owl.vx < 0 && owl.x < -50) owl.x = width + 50;
+
+          drawFlyingOwl(bgCtx, owl);
+        }
+
+        const mistOffset1 = Math.sin(time * 0.18) * 35;
+        const mistGrad1 = bgCtx.createLinearGradient(0, height * 0.64, 0, height * 0.90);
+        mistGrad1.addColorStop(0, 'rgba(30, 44, 64, 0)');
+        mistGrad1.addColorStop(0.5, 'rgba(34, 49, 70, 0.24)');
+        mistGrad1.addColorStop(1, 'rgba(20, 31, 46, 0)');
+        bgCtx.fillStyle = mistGrad1;
+        bgCtx.fillRect(mistOffset1 - 40, height * 0.64, width + 80, height * 0.26);
+
+        // 2. Передний слой: обрамляющий лес по краям, совы, трава, ноты и виньетка
+        fgCtx.clearRect(0, 0, width, height);
+        fgCtx.drawImage(fgStaticLayer, 0, 0, width, height);
+
+        for (let i = 0; i < perchedOwls.length; i++) {
+          drawPerchedOwl(fgCtx, perchedOwls[i], time, dt);
+        }
+
+        drawMeadow(fgCtx, time);
+
+        for (let i = 0; i < floatingMotes.length; i++) {
+          const m = floatingMotes[i];
+          m.y += m.vy * dt;
+          const xOffset = Math.sin(time * m.driftFreq + m.phase) * m.driftAmp;
+
+          if (m.y < height * 0.12) {
+            m.y = height * 0.92;
+          }
+
+          drawMusicMote(fgCtx, { ...m, x: m.x + xOffset });
+        }
+
+        const vignette = fgCtx.createRadialGradient(
+          width * 0.5,
+          height * 0.5,
+          Math.min(width, height) * 0.28,
+          width * 0.5,
+          height * 0.5,
+          Math.max(width, height) * 0.78
+        );
+        vignette.addColorStop(0, 'rgba(11, 18, 28, 0.16)');
+        vignette.addColorStop(1, 'rgba(8, 13, 21, 0.48)');
+        fgCtx.fillStyle = vignette;
+        fgCtx.fillRect(0, 0, width, height);
+
+        requestAnimationFrame(animateTwilight);
+      }
+
+      window.addEventListener('resize', resizeScene);
+      resizeScene();
+      requestAnimationFrame(animateTwilight);
+
+      // =========================================================================
+      // 2. ЛОГИКА ИЗВЛЕЧЕНИЯ АУДИО, ОБРЕЗКИ ПО ВОЛНЕ И FX-ЭФФЕКТОВ
+      // =========================================================================
       const dropZone = document.getElementById('dropZone');
       const fileInput = document.getElementById('fileInput');
-      const emptyDropState = document.getElementById('emptyDropState');
-      const selectedFileState = document.getElementById('selectedFileState');
+      const fileInfoBar = document.getElementById('fileInfoBar');
       const fileNameDisplay = document.getElementById('fileNameDisplay');
       const fileMetaDisplay = document.getElementById('fileMetaDisplay');
-      const changeFileBtn = document.getElementById('changeFileBtn');
-
-      const videoPreviewWrap = document.getElementById('videoPreviewWrap');
-      const videoPreview = document.getElementById('videoPreview');
+      const clearFileBtn = document.getElementById('clearFileBtn');
 
       const formatSelect = document.getElementById('formatSelect');
+      const bitrateWrapper = document.getElementById('bitrateWrapper');
       const bitrateSelect = document.getElementById('bitrateSelect');
       const toggleTrimBtn = document.getElementById('toggleTrimBtn');
-      const trimChevron = document.getElementById('trimChevron');
+      const trimArrow = document.getElementById('trimArrow');
+
       const trimPanel = document.getElementById('trimPanel');
-      const startTimeInput = document.getElementById('startTimeInput');
-      const endTimeInput = document.getElementById('endTimeInput');
       const trimDurationBadge = document.getElementById('trimDurationBadge');
+      const waveformCanvas = document.getElementById('waveformCanvas');
+      const waveformCtx = waveformCanvas.getContext('2d');
+      const trimStartLabel = document.getElementById('trimStartLabel');
+      const trimEndLabel = document.getElementById('trimEndLabel');
       const resetTrimBtn = document.getElementById('resetTrimBtn');
 
-      const waveformCanvas = document.getElementById('waveformCanvas');
-      const waveformStatus = document.getElementById('waveformStatus');
-
-      const fxChips = Array.from(document.querySelectorAll('.fx-chip'));
+      const fxPresetGroup = document.getElementById('fxPresetGroup');
       const previewFxBtn = document.getElementById('previewFxBtn');
+      const previewFxIcon = document.getElementById('previewFxIcon');
       const previewFxText = document.getElementById('previewFxText');
       const fxPreviewWrap = document.getElementById('fxPreviewWrap');
-      const fxPreviewLabel = document.getElementById('fxPreviewLabel');
       const fxPreviewPlayer = document.getElementById('fxPreviewPlayer');
-      const stopFxPreviewBtn = document.getElementById('stopFxPreviewBtn');
 
       const extractBtn = document.getElementById('extractBtn');
       const extractBtnText = document.getElementById('extractBtnText');
 
-      const progressSection = document.getElementById('progressSection');
+      const progressContainer = document.getElementById('progressContainer');
       const progressStatus = document.getElementById('progressStatus');
       const progressPercent = document.getElementById('progressPercent');
       const progressBar = document.getElementById('progressBar');
@@ -1486,523 +1334,584 @@
       const audioPlayer = document.getElementById('audioPlayer');
       const downloadBtn = document.getElementById('downloadBtn');
       const downloadBtnText = document.getElementById('downloadBtnText');
+      const shareSaveBtn = document.getElementById('shareSaveBtn');
+      const mobileSaveHint = document.getElementById('mobileSaveHint');
 
-      const fxLabelsMap = {
-        none: 'оригинал',
-        slowed: 'slowed + reverb',
-        spedup: 'sped up',
-        bass: 'bass boost',
-        lofi: 'lo-fi',
-      };
-
-      const fxSuffixMap = {
-        none: '',
-        slowed: '_(slowed_reverb)',
-        spedup: '_(sped_up)',
-        bass: '_(bass_boost)',
-        lofi: '_(lofi)',
-      };
-
-      const MAX_WARN_SIZE_BYTES = 350 * 1024 * 1024;
-      const MAX_WARN_DURATION_SEC = 15 * 60;
-
+      // Состояние приложения
       let currentFile = null;
-      let videoDuration = 0;
+      let decodedAudioBuffer = null;
+      let waveformPeaks = [];
+      let totalDuration = 0;
+      let trimStart = 0;
+      let trimEnd = 0;
       let selectedFx = 'none';
       let isProcessing = false;
-      let isPreviewing = false;
-      let decodedSourceBuffer = null;
-      let waveformPeaks = [];
-      let trimStartSec = 0;
-      let trimEndSec = 0;
-      let activeDragHandle = null;
-      let lastResultUrl = null;
-      let lastPreviewUrl = null;
+      let isDecodingWaveform = false;
+
+      // Временные Blob URL и готовый файл для очистки памяти и мобильного сохранения
+      let videoObjectUrl = null;
+      let fxPreviewObjectUrl = null;
+      let resultObjectUrl = null;
+      let lastResultBlob = null;
+      let lastResultFileName = 'audio.mp3';
+
+      const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+      const isInAppWebView = /Telegram|Instagram|FBAN|FBAV|VK|TikTok|BytedanceWebview|wv\)/i.test(navigator.userAgent || '');
+
+      // Кэш FFmpeg для редких форматов (m4a, ogg, flac) и нестандартных кодеков (mkv, avi)
       let ffmpegInstance = null;
-
-      function formatSeconds(sec) {
-        if (!Number.isFinite(sec) || sec < 0) return '00:00';
-        const totalTenths = Math.round(sec * 10);
-        const totalSec = Math.floor(totalTenths / 10);
-        const tenths = totalTenths % 10;
-        const mins = Math.floor(totalSec / 60);
-        const remSec = totalSec % 60;
-        const mm = String(mins).padStart(2, '0');
-        const ss = String(remSec).padStart(2, '0');
-        return tenths > 0 ? `${mm}:${ss}.${tenths}` : `${mm}:${ss}`;
-      }
-
-      function parseTimeToSeconds(str) {
-        if (!str) return null;
-        const clean = str.trim().replace(',', '.');
-        if (/^\d+(\.\d+)?$/.test(clean)) {
-          return parseFloat(clean);
-        }
-        const parts = clean.split(':');
-        if (parts.length === 2) {
-          const mins = parseInt(parts[0], 10);
-          const secs = parseFloat(parts[1]);
-          if (Number.isFinite(mins) && Number.isFinite(secs) && mins >= 0 && secs >= 0) {
-            return mins * 60 + secs;
-          }
-        }
-        if (parts.length === 3) {
-          const hrs = parseInt(parts[0], 10);
-          const mins = parseInt(parts[1], 10);
-          const secs = parseFloat(parts[2]);
-          if (Number.isFinite(hrs) && Number.isFinite(mins) && Number.isFinite(secs)) {
-            return hrs * 3600 + mins * 60 + secs;
-          }
-        }
-        return null;
-      }
+      let ffmpegLoadPromise = null;
 
       function formatBytes(bytes) {
-        if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-        const units = ['B', 'KB', 'MB', 'GB'];
-        const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-        const val = bytes / Math.pow(1024, i);
-        return `${val >= 100 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
+        if (!bytes) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+      }
+
+      function formatTime(sec) {
+        if (!isFinite(sec) || sec < 0) sec = 0;
+        const mins = Math.floor(sec / 60);
+        const secs = Math.floor(sec % 60);
+        const tenths = Math.floor((sec % 1) * 10);
+        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+      }
+
+      function formatTimeShort(sec) {
+        if (!isFinite(sec) || sec < 0) sec = 0;
+        const mins = Math.floor(sec / 60);
+        const secs = Math.floor(sec % 60);
+        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
       }
 
       function showError(msg) {
-        errorText.textContent = msg;
+        errorText.textContent = `ошибка: ${msg}`;
         errorBox.classList.remove('hidden');
       }
 
-      function clearError() {
+      function hideError() {
         errorBox.classList.add('hidden');
         errorText.textContent = '';
       }
 
-      function releaseMediaResources() {
-        if (fxPreviewPlayer) {
+      function updateProgress(status, pct) {
+        progressContainer.classList.remove('hidden');
+        progressContainer.classList.add('flex');
+        progressStatus.textContent = status;
+        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        progressPercent.textContent = `${clamped}%`;
+        progressBar.style.width = `${clamped}%`;
+      }
+
+      function hideProgress() {
+        progressContainer.classList.add('hidden');
+        progressContainer.classList.remove('flex');
+      }
+
+      // Очистка старых URL.createObjectURL, чтобы вкладка не забивала оперативную память
+      function cleanupUrls() {
+        if (fxPreviewObjectUrl) {
           fxPreviewPlayer.pause();
           fxPreviewPlayer.removeAttribute('src');
-          fxPreviewPlayer.load();
+          URL.revokeObjectURL(fxPreviewObjectUrl);
+          fxPreviewObjectUrl = null;
         }
-        if (audioPlayer) {
+        fxPreviewWrap.classList.add('hidden');
+
+        if (resultObjectUrl) {
           audioPlayer.pause();
           audioPlayer.removeAttribute('src');
-          audioPlayer.load();
+          URL.revokeObjectURL(resultObjectUrl);
+          resultObjectUrl = null;
         }
-        if (lastPreviewUrl) {
-          URL.revokeObjectURL(lastPreviewUrl);
-          lastPreviewUrl = null;
-        }
-        if (lastResultUrl) {
-          URL.revokeObjectURL(lastResultUrl);
-          lastResultUrl = null;
-        }
-        if (videoPreview && videoPreview.dataset && videoPreview.dataset.objectUrl) {
-          URL.revokeObjectURL(videoPreview.dataset.objectUrl);
-          delete videoPreview.dataset.objectUrl;
-          videoPreview.removeAttribute('src');
-          videoPreview.load();
-        }
-        decodedSourceBuffer = null;
-        waveformPeaks = [];
+        lastResultBlob = null;
+        resultSection.classList.add('hidden');
+        shareSaveBtn.classList.add('hidden');
+        mobileSaveHint.classList.add('hidden');
       }
 
-      function setProgress(percent, statusMsg) {
-        progressSection.classList.remove('hidden');
-        const clamped = Math.max(0, Math.min(100, Math.round(percent)));
-        progressBar.style.width = `${clamped}%`;
-        progressPercent.textContent = `${clamped}%`;
-        if (statusMsg) progressStatus.textContent = statusMsg;
+      // Нативное сохранение / отправка аудиофайла на смартфонах (iOS / Android / WebView)
+      async function shareOrSaveMobileFile() {
+        if (!lastResultBlob) return false;
+        const mimeType = lastResultBlob.type || 'audio/mpeg';
+        const fileObj = new File([lastResultBlob], lastResultFileName, { type: mimeType });
+
+        if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+          try {
+            await navigator.share({
+              files: [fileObj],
+              title: lastResultFileName
+            });
+            return true;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return true;
+          }
+        }
+        return false;
       }
 
-      function syncBitrateAvailability() {
-        const fmt = formatSelect.value;
-        const lossless = fmt === 'wav' || fmt === 'flac';
-        bitrateSelect.disabled = lossless;
-        bitrateSelect.title = lossless ? 'Для форматов WAV и FLAC битрейт не применяется' : '';
-      }
+      downloadBtn.addEventListener('click', async (e) => {
+        if (!lastResultBlob || !resultObjectUrl) return;
 
-      function updateTrimUI() {
-        if (!videoDuration || videoDuration <= 0) {
-          trimDurationBadge.textContent = '';
-          drawWaveform();
+        // Во встроенных браузерах (Telegram, Instagram, VK) ссылки blob: блокируются — сразу открываем системное меню
+        if (isInAppWebView) {
+          e.preventDefault();
+          const shared = await shareOrSaveMobileFile();
+          if (!shared) {
+            mobileSaveHint.classList.remove('hidden');
+          }
           return;
         }
-        trimStartSec = Math.max(0, Math.min(trimStartSec, Math.max(0, videoDuration - 0.1)));
-        trimEndSec = Math.max(trimStartSec + 0.1, Math.min(trimEndSec || videoDuration, videoDuration));
 
-        if (document.activeElement !== startTimeInput) {
-          startTimeInput.value = formatSeconds(trimStartSec);
+        // На обычных мобильных браузерах запускаем загрузку и показываем запасную кнопку сохранения
+        if (isMobileDevice) {
+          e.preventDefault();
+          const tempLink = document.createElement('a');
+          tempLink.href = resultObjectUrl;
+          tempLink.download = lastResultFileName;
+          tempLink.rel = 'noopener';
+          document.body.appendChild(tempLink);
+          tempLink.click();
+          document.body.removeChild(tempLink);
+          mobileSaveHint.classList.remove('hidden');
         }
-        if (document.activeElement !== endTimeInput) {
-          endTimeInput.value = formatSeconds(trimEndSec);
+      });
+
+      shareSaveBtn.addEventListener('click', async () => {
+        const ok = await shareOrSaveMobileFile();
+        if (!ok) {
+          showError('На этом устройстве недоступно меню «Поделиться». Откройте сайт в обычном браузере (Chrome / Safari).');
         }
-        const activeLen = Math.max(0.1, trimEndSec - trimStartSec);
-        trimDurationBadge.textContent = `(${formatSeconds(activeLen)})`;
+      });
+
+      // Управление форматом и битрейтом
+      formatSelect.addEventListener('change', () => {
+        const fmt = formatSelect.value;
+        if (fmt === 'wav' || fmt === 'flac') {
+          bitrateWrapper.classList.add('opacity-35', 'pointer-events-none');
+        } else {
+          bitrateWrapper.classList.remove('opacity-35', 'pointer-events-none');
+        }
+      });
+
+      // Раскрытие панели обрезки
+      toggleTrimBtn.addEventListener('click', () => {
+        const isHidden = trimPanel.classList.contains('hidden');
+        if (isHidden) {
+          trimPanel.classList.remove('hidden');
+          trimPanel.classList.add('flex');
+          trimArrow.style.transform = 'rotate(180deg)';
+          requestAnimationFrame(drawWaveform);
+        } else {
+          trimPanel.classList.add('hidden');
+          trimPanel.classList.remove('flex');
+          trimArrow.style.transform = 'rotate(0deg)';
+        }
+      });
+
+      // Выбор FX-пресета
+      fxPresetGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-fx]');
+        if (!btn) return;
+        selectedFx = btn.dataset.fx;
+        fxPresetGroup.querySelectorAll('.fx-chip').forEach((chip) => {
+          chip.classList.toggle('active', chip === btn);
+        });
+      });
+
+      // Загрузка файла
+      dropZone.addEventListener('click', () => fileInput.click());
+      dropZone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fileInput.click();
+        }
+      });
+
+      ['dragenter', 'dragover'].forEach((evt) => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.add('drag-active');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((evt) => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('drag-active');
+        });
+      });
+
+      dropZone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (file) handleSelectedFile(file);
+      });
+
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) handleSelectedFile(file);
+      });
+
+      clearFileBtn.addEventListener('click', () => {
+        currentFile = null;
+        decodedAudioBuffer = null;
+        waveformPeaks = [];
+        totalDuration = 0;
+        trimStart = 0;
+        trimEnd = 0;
+        fileInput.value = '';
+        if (videoObjectUrl) {
+          URL.revokeObjectURL(videoObjectUrl);
+          videoObjectUrl = null;
+        }
+        cleanupUrls();
+        hideError();
+        hideProgress();
+        fileInfoBar.classList.add('hidden');
+        extractBtn.disabled = true;
+        previewFxBtn.disabled = true;
         drawWaveform();
+      });
+
+      function getVideoMetadata(file) {
+        return new Promise((resolve) => {
+          const tempVideo = document.createElement('video');
+          tempVideo.preload = 'metadata';
+          if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
+          videoObjectUrl = URL.createObjectURL(file);
+          tempVideo.src = videoObjectUrl;
+
+          tempVideo.onloadedmetadata = () => {
+            resolve({ duration: isFinite(tempVideo.duration) ? tempVideo.duration : 0 });
+          };
+          tempVideo.onerror = () => {
+            resolve({ duration: 0 });
+          };
+        });
       }
 
-      function computePeaksFromBuffer(audioBuffer, barCount = 140) {
-        const ch0 = audioBuffer.getChannelData(0);
-        const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : null;
-        const totalSamples = ch0.length;
-        const step = Math.max(1, Math.floor(totalSamples / barCount));
-        const peaks = new Float32Array(barCount);
+      async function handleSelectedFile(file) {
+        hideError();
+        hideProgress();
+        cleanupUrls();
 
-        for (let i = 0; i < barCount; i++) {
-          const start = i * step;
-          const end = Math.min(totalSamples, start + step);
-          let peak = 0;
-          for (let j = start; j < end; j += 2) {
-            const v0 = Math.abs(ch0[j]);
-            const v1 = ch1 ? Math.abs(ch1[j]) : 0;
-            const v = v0 > v1 ? v0 : v1;
-            if (v > peak) peak = v;
-          }
-          peaks[i] = peak;
+        currentFile = file;
+        decodedAudioBuffer = null;
+        waveformPeaks = [];
+
+        fileNameDisplay.textContent = file.name;
+        fileMetaDisplay.textContent = `(${formatBytes(file.size)})`;
+        fileInfoBar.classList.remove('hidden');
+
+        extractBtn.disabled = false;
+        previewFxBtn.disabled = false;
+
+        const meta = await getVideoMetadata(file);
+        totalDuration = meta.duration || 0;
+        trimStart = 0;
+        trimEnd = totalDuration;
+        updateTrimLabels();
+
+        if (file.size > 450 * 1024 * 1024) {
+          fileMetaDisplay.textContent = `(${formatBytes(file.size)} · крупный файл)`;
         }
 
-        let maxPeak = 0;
-        for (let i = 0; i < peaks.length; i++) {
-          if (peaks[i] > maxPeak) maxPeak = peaks[i];
-        }
-        if (maxPeak > 0) {
-          for (let i = 0; i < peaks.length; i++) {
-            peaks[i] = Math.min(1, peaks[i] / maxPeak);
-          }
-        }
-        return peaks;
+        decodeWaveformInBackground(file);
       }
 
-      async function ensureDecodedSourceBuffer() {
-        if (decodedSourceBuffer) return decodedSourceBuffer;
-        if (!currentFile) return null;
-
-        waveformStatus.classList.remove('hidden');
-        waveformStatus.textContent = 'чтение звуковой волны...';
-
+      async function decodeWaveformInBackground(file) {
+        if (isDecodingWaveform) return;
+        isDecodingWaveform = true;
         try {
-          const arrayBuf = await currentFile.arrayBuffer();
+          const arrayBuffer = await file.arrayBuffer();
+          if (currentFile !== file) return;
+
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          const tempCtx = new AudioCtx();
-          try {
-            decodedSourceBuffer = await tempCtx.decodeAudioData(arrayBuf.slice(0));
-          } finally {
-            if (typeof tempCtx.close === 'function') {
-              await tempCtx.close().catch(() => {});
-            }
-          }
-          waveformPeaks = computePeaksFromBuffer(decodedSourceBuffer, 140);
-          waveformStatus.classList.add('hidden');
+          const ctx = new AudioCtx();
+          const audioBuf = await ctx.decodeAudioData(arrayBuffer);
+          await ctx.close();
+
+          if (currentFile !== file) return;
+          decodedAudioBuffer = audioBuf;
+          totalDuration = audioBuf.duration;
+          trimStart = 0;
+          trimEnd = totalDuration;
+          updateTrimLabels();
+          buildWaveformPeaks(audioBuf);
           drawWaveform();
-          return decodedSourceBuffer;
         } catch (err) {
-          waveformStatus.textContent = 'волна недоступна для этого кодека, используйте таймкоды';
-          return null;
+          waveformPeaks = buildFallbackPeaks(120);
+          drawWaveform();
+        } finally {
+          isDecodingWaveform = false;
         }
+      }
+
+      function buildWaveformPeaks(audioBuffer) {
+        const bars = 120;
+        const channelData = audioBuffer.getChannelData(0);
+        const step = Math.max(1, Math.floor(channelData.length / bars));
+        const peaks = [];
+        let maxPeak = 0.001;
+
+        for (let i = 0; i < bars; i++) {
+          let sum = 0;
+          const start = i * step;
+          const end = Math.min(channelData.length, start + step);
+          for (let j = start; j < end; j += 4) {
+            const val = Math.abs(channelData[j]);
+            if (val > sum) sum = val;
+          }
+          peaks.push(sum);
+          if (sum > maxPeak) maxPeak = sum;
+        }
+
+        waveformPeaks = peaks.map((p) => Math.max(0.08, p / maxPeak));
+      }
+
+      function buildFallbackPeaks(count) {
+        const arr = [];
+        for (let i = 0; i < count; i++) {
+          arr.push(0.25 + 0.55 * Math.abs(Math.sin(i * 0.22) * Math.cos(i * 0.09)));
+        }
+        return arr;
+      }
+
+      // =========================================================================
+      // 3. ИНТЕРАКТИВНАЯ ЗВУКОВАЯ ВОЛНА ОБРЕЗКИ
+      // =========================================================================
+      let draggingHandle = null;
+
+      function updateTrimLabels() {
+        trimStartLabel.textContent = formatTime(trimStart);
+        trimEndLabel.textContent = formatTime(trimEnd);
+        trimDurationBadge.textContent = `${formatTimeShort(trimStart)} — ${formatTimeShort(trimEnd)}`;
       }
 
       function drawWaveform() {
-        if (!waveformCanvas) return;
         const rect = waveformCanvas.getBoundingClientRect();
-        const w = Math.max(180, Math.floor(rect.width || 440));
-        const h = Math.max(44, Math.floor(rect.height || 54));
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (!rect.width || !rect.height) return;
 
-        if (waveformCanvas.width !== Math.floor(w * dpr) || waveformCanvas.height !== Math.floor(h * dpr)) {
-          waveformCanvas.width = Math.floor(w * dpr);
-          waveformCanvas.height = Math.floor(h * dpr);
-        }
+        const w = rect.width;
+        const h = rect.height;
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
 
-        const ctx = waveformCanvas.getContext('2d');
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, w, h);
+        waveformCanvas.width = w * ratio;
+        waveformCanvas.height = h * ratio;
+        waveformCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        waveformCtx.clearRect(0, 0, w, h);
 
-        const dur = videoDuration > 0 ? videoDuration : 1;
-        const startRatio = Math.max(0, Math.min(1, trimStartSec / dur));
-        const endRatio = Math.max(startRatio, Math.min(1, (trimEndSec || dur) / dur));
+        const peaks = waveformPeaks.length ? waveformPeaks : buildFallbackPeaks(110);
+        const startRatio = totalDuration > 0 ? trimStart / totalDuration : 0;
+        const endRatio = totalDuration > 0 ? trimEnd / totalDuration : 1;
+
         const startX = startRatio * w;
         const endX = endRatio * w;
 
-        ctx.fillStyle = 'rgba(4, 7, 12, 0.45)';
-        ctx.fillRect(0, 0, startX, h);
-        ctx.fillRect(endX, 0, Math.max(0, w - endX), h);
+        waveformCtx.fillStyle = 'rgba(236, 233, 225, 0.06)';
+        waveformCtx.fillRect(startX, 2, Math.max(2, endX - startX), h - 4);
 
-        ctx.fillStyle = 'rgba(236, 233, 225, 0.06)';
-        ctx.fillRect(startX, 0, Math.max(0, endX - startX), h);
+        const barCount = peaks.length;
+        const gap = 2;
+        const barW = Math.max(1.5, (w - gap * barCount) / barCount);
 
-        const bars = waveformPeaks.length || 96;
-        const gap = w / bars;
-        const barW = Math.max(1.5, gap * 0.48);
-        const midY = h * 0.5;
+        for (let i = 0; i < barCount; i++) {
+          const x = i * (barW + gap);
+          const center = x + barW * 0.5;
+          const inside = center >= startX && center <= endX;
+          const barH = Math.max(4, peaks[i] * (h - 14));
+          const y = (h - barH) * 0.5;
 
-        for (let i = 0; i < bars; i++) {
-          const bx = i * gap + (gap - barW) * 0.5;
-          const barCenter = bx + barW * 0.5;
-          const inRange = barCenter >= startX && barCenter <= endX;
-
-          const amp = waveformPeaks.length
-            ? waveformPeaks[i]
-            : 0.22 + 0.35 * Math.abs(Math.sin(i * 0.27) * Math.cos(i * 0.09));
-          const barH = Math.max(3, amp * (h * 0.78));
-
-          ctx.fillStyle = inRange
-            ? 'rgba(236, 233, 225, 0.88)'
-            : 'rgba(236, 233, 225, 0.24)';
-          ctx.beginPath();
-          ctx.roundRect(bx, midY - barH * 0.5, barW, barH, 1.5);
-          ctx.fill();
+          waveformCtx.fillStyle = inside
+            ? 'rgba(236, 233, 225, 0.85)'
+            : 'rgba(236, 233, 225, 0.22)';
+          waveformCtx.fillRect(x, y, barW, barH);
         }
 
-        function drawHandle(hx, isStart) {
-          ctx.strokeStyle = 'rgba(236, 233, 225, 0.92)';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(hx, 2);
-          ctx.lineTo(hx, h - 2);
-          ctx.stroke();
+        [startX, endX].forEach((hx) => {
+          waveformCtx.strokeStyle = '#ffffff';
+          waveformCtx.lineWidth = 1.6;
+          waveformCtx.beginPath();
+          waveformCtx.moveTo(hx, 0);
+          waveformCtx.lineTo(hx, h);
+          waveformCtx.stroke();
 
-          ctx.fillStyle = '#ece9e1';
-          ctx.beginPath();
-          ctx.arc(hx, isStart ? 7 : h - 7, 4.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        if (videoDuration > 0) {
-          drawHandle(startX, true);
-          drawHandle(endX, false);
-        }
+          waveformCtx.fillStyle = '#ffffff';
+          waveformCtx.fillRect(hx - 2.5, h * 0.5 - 7, 5, 14);
+        });
       }
 
-      function getPointerSecFromEvent(e) {
+      function pointerToTime(clientX) {
         const rect = waveformCanvas.getBoundingClientRect();
-        const clientX = e.touches && e.touches.length ? e.touches[0].clientX : e.clientX;
-        const relX = Math.max(0, Math.min(rect.width, clientX - rect.left));
-        const ratio = rect.width > 0 ? relX / rect.width : 0;
-        return ratio * (videoDuration || 0);
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        return ratio * totalDuration;
       }
 
-      function onWaveformPointerDown(e) {
-        if (!videoDuration || videoDuration <= 0) return;
-        const sec = getPointerSecFromEvent(e);
-        const distStart = Math.abs(sec - trimStartSec);
-        const distEnd = Math.abs(sec - trimEndSec);
+      waveformCanvas.addEventListener('pointerdown', (e) => {
+        if (!totalDuration) return;
+        const rect = waveformCanvas.getBoundingClientRect();
+        const clickX = e.clientX - rect.left;
+        const startX = (trimStart / totalDuration) * rect.width;
+        const endX = (trimEnd / totalDuration) * rect.width;
 
-        activeDragHandle = distStart <= distEnd ? 'start' : 'end';
-        updateHandleFromSec(sec);
-      }
+        const distStart = Math.abs(clickX - startX);
+        const distEnd = Math.abs(clickX - endX);
 
-      function updateHandleFromSec(sec) {
-        const rounded = Math.round(sec * 10) / 10;
-        if (activeDragHandle === 'start') {
-          trimStartSec = Math.max(0, Math.min(rounded, trimEndSec - 0.2));
-          if (videoPreview && !videoPreview.paused) {
-            videoPreview.currentTime = trimStartSec;
-          }
-        } else if (activeDragHandle === 'end') {
-          trimEndSec = Math.min(videoDuration, Math.max(rounded, trimStartSec + 0.2));
+        draggingHandle = distStart <= distEnd ? 'start' : 'end';
+        waveformCanvas.setPointerCapture(e.pointerId);
+        updateTrimFromPointer(e.clientX);
+      });
+
+      waveformCanvas.addEventListener('pointermove', (e) => {
+        if (!draggingHandle || !totalDuration) return;
+        updateTrimFromPointer(e.clientX);
+      });
+
+      waveformCanvas.addEventListener('pointerup', (e) => {
+        if (draggingHandle) {
+          draggingHandle = null;
+          waveformCanvas.releasePointerCapture(e.pointerId);
         }
-        updateTrimUI();
+      });
+
+      function updateTrimFromPointer(clientX) {
+        const t = pointerToTime(clientX);
+        const minGap = Math.min(0.4, totalDuration * 0.05);
+        if (draggingHandle === 'start') {
+          trimStart = Math.max(0, Math.min(t, trimEnd - minGap));
+        } else if (draggingHandle === 'end') {
+          trimEnd = Math.min(totalDuration, Math.max(t, trimStart + minGap));
+        }
+        updateTrimLabels();
+        drawWaveform();
       }
 
-      function onWaveformPointerMove(e) {
-        if (!activeDragHandle || !videoDuration) return;
-        if (e.cancelable) e.preventDefault();
-        updateHandleFromSec(getPointerSecFromEvent(e));
+      resetTrimBtn.addEventListener('click', () => {
+        trimStart = 0;
+        trimEnd = totalDuration;
+        updateTrimLabels();
+        drawWaveform();
+      });
+
+      window.addEventListener('resize', () => {
+        if (!trimPanel.classList.contains('hidden')) {
+          drawWaveform();
+        }
+      });
+
+      // =========================================================================
+      // 4. ВЕБ-АУДИО ДВИЖОК (ОБРЕЗКА + FX-ЭФФЕКТЫ: SLOWED+REVERB, SPED UP, BASS, LO-FI)
+      // =========================================================================
+      function sliceAudioBuffer(buffer, startSec, endSec) {
+        const sr = buffer.sampleRate;
+        const startSample = Math.max(0, Math.floor(startSec * sr));
+        const endSample = Math.min(buffer.length, Math.floor(endSec * sr));
+        const frameCount = Math.max(1, endSample - startSample);
+
+        const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        const tmpCtx = new OfflineCtx(buffer.numberOfChannels, frameCount, sr);
+        const sliced = tmpCtx.createBuffer(buffer.numberOfChannels, frameCount, sr);
+
+        for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+          const srcData = buffer.getChannelData(ch);
+          sliced.copyToChannel(srcData.subarray(startSample, endSample), ch, 0);
+        }
+        return sliced;
       }
 
-      function onWaveformPointerUp() {
-        activeDragHandle = null;
-      }
-
-      waveformCanvas.addEventListener('mousedown', onWaveformPointerDown);
-      window.addEventListener('mousemove', onWaveformPointerMove);
-      window.addEventListener('mouseup', onWaveformPointerUp);
-
-      waveformCanvas.addEventListener('touchstart', onWaveformPointerDown, { passive: false });
-      window.addEventListener('touchmove', onWaveformPointerMove, { passive: false });
-      window.addEventListener('touchend', onWaveformPointerUp);
-
-      function createImpulseResponse(ctx, durationSec, decayRate) {
-        const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+      function createImpulseResponse(ctx, durationSec, decay) {
+        const length = Math.floor(ctx.sampleRate * durationSec);
         const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
         for (let ch = 0; ch < 2; ch++) {
           const data = impulse.getChannelData(ch);
           for (let i = 0; i < length; i++) {
-            const env = Math.pow(1 - i / length, decayRate);
-            data[i] = (Math.random() * 2 - 1) * env;
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
           }
         }
         return impulse;
       }
 
-      async function renderProcessedAudioBuffer(sourceBuffer, startSec, endSec, fxType, onProgress) {
-        const sampleRate = sourceBuffer.sampleRate || 44100;
-        const safeStart = Math.max(0, Math.min(startSec || 0, sourceBuffer.duration));
-        const safeEnd = endSec && endSec > safeStart
-          ? Math.min(endSec, sourceBuffer.duration)
-          : sourceBuffer.duration;
-        const sliceDur = Math.max(0.1, safeEnd - safeStart);
+      async function renderWithFx(sourceBuffer, fxType) {
+        if (fxType === 'none') return sourceBuffer;
 
-        const startSample = Math.floor(safeStart * sampleRate);
-        const endSample = Math.min(sourceBuffer.length, Math.ceil(safeEnd * sampleRate));
-        const sliceLen = Math.max(1, endSample - startSample);
-
-        const slicedBuffer = new AudioBuffer({
-          numberOfChannels: Math.min(2, sourceBuffer.numberOfChannels || 1),
-          length: sliceLen,
-          sampleRate,
-        });
-
-        for (let ch = 0; ch < slicedBuffer.numberOfChannels; ch++) {
-          const srcData = sourceBuffer.getChannelData(ch);
-          const dstData = slicedBuffer.getChannelData(ch);
-          dstData.set(srcData.subarray(startSample, endSample));
-        }
-
-        if (onProgress) onProgress(35);
-
+        const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
         let playbackRate = 1.0;
-        let tailSec = 0;
+        let tailSeconds = 0;
+
         if (fxType === 'slowed') {
           playbackRate = 0.84;
-          tailSec = 2.4;
+          tailSeconds = 2.0;
         } else if (fxType === 'spedup') {
-          playbackRate = 1.18;
-          tailSec = 0.2;
-        } else if (fxType === 'bass') {
-          playbackRate = 1.0;
-          tailSec = 0.15;
-        } else if (fxType === 'lofi') {
-          playbackRate = 0.96;
-          tailSec = 0.4;
+          playbackRate = 1.22;
         }
 
-        const outDuration = sliceDur / playbackRate + tailSec;
-        const outChannels = Math.max(2, slicedBuffer.numberOfChannels);
-        const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-        const offlineCtx = new OfflineCtx(outChannels, Math.ceil(outDuration * sampleRate), sampleRate);
+        const outLength = Math.ceil((sourceBuffer.length / playbackRate) + sourceBuffer.sampleRate * tailSeconds);
+        const offlineCtx = new OfflineCtx(sourceBuffer.numberOfChannels, outLength, sourceBuffer.sampleRate);
 
-        const sourceNode = offlineCtx.createBufferSource();
-        sourceNode.buffer = slicedBuffer;
-        sourceNode.playbackRate.value = playbackRate;
+        const source = offlineCtx.createBufferSource();
+        source.buffer = sourceBuffer;
+        source.playbackRate.value = playbackRate;
 
-        let chainHead = sourceNode;
+        let lastNode = source;
 
         if (fxType === 'slowed') {
-          const lowCut = offlineCtx.createBiquadFilter();
-          lowCut.type = 'highpass';
-          lowCut.frequency.value = 32;
-
-          const warmth = offlineCtx.createBiquadFilter();
-          warmth.type = 'lowshelf';
-          warmth.frequency.value = 220;
-          warmth.gain.value = 3.5;
-
-          const airCut = offlineCtx.createBiquadFilter();
-          airCut.type = 'lowpass';
-          airCut.frequency.value = 6800;
-
           const convolver = offlineCtx.createConvolver();
-          convolver.buffer = createImpulseResponse(offlineCtx, 2.3, 2.2);
+          convolver.buffer = createImpulseResponse(offlineCtx, 2.2, 2.4);
+
+          const dryGain = offlineCtx.createGain();
+          dryGain.gain.value = 0.78;
 
           const wetGain = offlineCtx.createGain();
           wetGain.gain.value = 0.36;
 
-          const dryGain = offlineCtx.createGain();
-          dryGain.gain.value = 0.86;
+          const mergerGain = offlineCtx.createGain();
+          mergerGain.gain.value = 0.92;
 
-          const masterBus = offlineCtx.createGain();
-          masterBus.gain.value = 0.95;
+          lastNode.connect(dryGain);
+          dryGain.connect(mergerGain);
 
-          chainHead.connect(lowCut);
-          lowCut.connect(warmth);
-          warmth.connect(airCut);
-
-          airCut.connect(dryGain);
-          dryGain.connect(masterBus);
-
-          airCut.connect(convolver);
+          lastNode.connect(convolver);
           convolver.connect(wetGain);
-          wetGain.connect(masterBus);
+          wetGain.connect(mergerGain);
 
-          masterBus.connect(offlineCtx.destination);
-        } else if (fxType === 'spedup') {
-          const brightness = offlineCtx.createBiquadFilter();
-          brightness.type = 'highshelf';
-          brightness.frequency.value = 3200;
-          brightness.gain.value = 3.2;
-
-          const subTrim = offlineCtx.createBiquadFilter();
-          subTrim.type = 'highpass';
-          subTrim.frequency.value = 65;
-
-          chainHead.connect(subTrim);
-          subTrim.connect(brightness);
-          brightness.connect(offlineCtx.destination);
+          lastNode = mergerGain;
         } else if (fxType === 'bass') {
-          const bassBoost = offlineCtx.createBiquadFilter();
-          bassBoost.type = 'lowshelf';
-          bassBoost.frequency.value = 115;
-          bassBoost.gain.value = 8.5;
-
-          const punch = offlineCtx.createBiquadFilter();
-          punch.type = 'peaking';
-          punch.frequency.value = 68;
-          punch.Q.value = 1.2;
-          punch.gain.value = 4.0;
+          const lowShelf = offlineCtx.createBiquadFilter();
+          lowShelf.type = 'lowshelf';
+          lowShelf.frequency.value = 115;
+          lowShelf.gain.value = 9.5;
 
           const compressor = offlineCtx.createDynamicsCompressor();
           compressor.threshold.value = -14;
-          compressor.knee.value = 12;
-          compressor.ratio.value = 6;
-          compressor.attack.value = 0.004;
-          compressor.release.value = 0.14;
+          compressor.knee.value = 18;
+          compressor.ratio.value = 4;
 
-          chainHead.connect(bassBoost);
-          bassBoost.connect(punch);
-          punch.connect(compressor);
-          compressor.connect(offlineCtx.destination);
+          lastNode.connect(lowShelf);
+          lowShelf.connect(compressor);
+          lastNode = compressor;
         } else if (fxType === 'lofi') {
-          const hp = offlineCtx.createBiquadFilter();
-          hp.type = 'highpass';
-          hp.frequency.value = 140;
+          const highPass = offlineCtx.createBiquadFilter();
+          highPass.type = 'highpass';
+          highPass.frequency.value = 190;
 
-          const lp = offlineCtx.createBiquadFilter();
-          lp.type = 'lowpass';
-          lp.frequency.value = 3400;
+          const lowPass = offlineCtx.createBiquadFilter();
+          lowPass.type = 'lowpass';
+          lowPass.frequency.value = 2950;
+          lowPass.Q.value = 1.2;
 
-          const midDip = offlineCtx.createBiquadFilter();
-          midDip.type = 'peaking';
-          midDip.frequency.value = 1450;
-          midDip.Q.value = 1.1;
-          midDip.gain.value = -2.5;
-
-          chainHead.connect(hp);
-          hp.connect(lp);
-          lp.connect(midDip);
-          midDip.connect(offlineCtx.destination);
-        } else {
-          chainHead.connect(offlineCtx.destination);
+          lastNode.connect(highPass);
+          highPass.connect(lowPass);
+          lastNode = lowPass;
         }
 
-        sourceNode.start(0);
-        if (onProgress) onProgress(55);
-
-        const renderedBuffer = await offlineCtx.startRendering();
-        if (onProgress) onProgress(75);
-        return renderedBuffer;
+        lastNode.connect(offlineCtx.destination);
+        source.start(0);
+        return await offlineCtx.startRendering();
       }
 
-      function floatTo16BitPCM(float32Array) {
-        const out = new Int16Array(float32Array.length);
-        for (let i = 0; i < float32Array.length; i++) {
-          let s = float32Array[i];
-          if (s > 1) s = 1;
-          else if (s < -1) s = -1;
-          out[i] = s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff);
-        }
-        return out;
-      }
-
-      function encodeWavBlob(audioBuffer) {
+      // Кодирование AudioBuffer в WAV Blob (16-bit PCM)
+      function encodeAudioBufferToWav(audioBuffer) {
         const numChannels = audioBuffer.numberOfChannels;
         const sampleRate = audioBuffer.sampleRate;
         const numSamples = audioBuffer.length;
@@ -2012,16 +1921,16 @@
         const buffer = new ArrayBuffer(44 + dataSize);
         const view = new DataView(buffer);
 
-        function writeString(offset, str) {
+        function writeStr(offset, str) {
           for (let i = 0; i < str.length; i++) {
             view.setUint8(offset + i, str.charCodeAt(i));
           }
         }
 
-        writeString(0, 'RIFF');
+        writeStr(0, 'RIFF');
         view.setUint32(4, 36 + dataSize, true);
-        writeString(8, 'WAVE');
-        writeString(12, 'fmt ');
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
         view.setUint32(16, 16, true);
         view.setUint16(20, 1, true);
         view.setUint16(22, numChannels, true);
@@ -2029,22 +1938,19 @@
         view.setUint32(28, sampleRate * blockAlign, true);
         view.setUint16(32, blockAlign, true);
         view.setUint16(34, 16, true);
-        writeString(36, 'data');
+        writeStr(36, 'data');
         view.setUint32(40, dataSize, true);
 
         const channels = [];
-        for (let c = 0; c < numChannels; c++) {
-          channels.push(audioBuffer.getChannelData(c));
+        for (let ch = 0; ch < numChannels; ch++) {
+          channels.push(audioBuffer.getChannelData(ch));
         }
 
         let offset = 44;
         for (let i = 0; i < numSamples; i++) {
-          for (let c = 0; c < numChannels; c++) {
-            let sample = channels[c][i];
-            if (sample > 1) sample = 1;
-            else if (sample < -1) sample = -1;
-            const pcm = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-            view.setInt16(offset, pcm, true);
+          for (let ch = 0; ch < numChannels; ch++) {
+            const sample = Math.max(-1, Math.min(1, channels[ch][i]));
+            view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
             offset += 2;
           }
         }
@@ -2052,408 +1958,284 @@
         return new Blob([buffer], { type: 'audio/wav' });
       }
 
-      function encodeMp3Blob(audioBuffer, kbpsStr) {
-        if (!window.lamejs || !window.lamejs.Mp3Encoder) {
-          throw new Error('Кодировщик MP3 (lamejs) не загрузился');
+      // Кодирование AudioBuffer в MP3 Blob через lamejs
+      async function encodeAudioBufferToMp3(audioBuffer, kbps, onProgress) {
+        if (typeof lamejs === 'undefined') {
+          throw new Error('Библиотека MP3-кодировщика не загрузилась. Проверьте подключение к интернету.');
         }
-        const kbps = parseInt(kbpsStr, 10) || 192;
-        const channels = audioBuffer.numberOfChannels >= 2 ? 2 : 1;
-        const sampleRate = audioBuffer.sampleRate;
-        const leftPCM = floatTo16BitPCM(audioBuffer.getChannelData(0));
-        const rightPCM = channels === 2
-          ? floatTo16BitPCM(audioBuffer.getChannelData(audioBuffer.numberOfChannels > 1 ? 1 : 0))
-          : null;
 
-        const encoder = new window.lamejs.Mp3Encoder(channels, sampleRate, kbps);
+        // Приводим нестандартные частоты к 44100 Hz для совместимости с MP3-стандартом
+        const validRates = [32000, 44100, 48000];
+        let workingBuffer = audioBuffer;
+        if (!validRates.includes(audioBuffer.sampleRate)) {
+          const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          const targetRate = 44100;
+          const outLen = Math.ceil(audioBuffer.duration * targetRate);
+          const resampleCtx = new OfflineCtx(audioBuffer.numberOfChannels, outLen, targetRate);
+          const src = resampleCtx.createBufferSource();
+          src.buffer = audioBuffer;
+          src.connect(resampleCtx.destination);
+          src.start(0);
+          workingBuffer = await resampleCtx.startRendering();
+        }
+
+        const channels = Math.min(2, workingBuffer.numberOfChannels);
+        const sampleRate = workingBuffer.sampleRate;
+        const encoder = new lamejs.Mp3Encoder(channels, sampleRate, kbps);
+
+        const leftFloat = workingBuffer.getChannelData(0);
+        const rightFloat = channels > 1 ? workingBuffer.getChannelData(1) : leftFloat;
+        const totalSamples = leftFloat.length;
+        const chunkSize = 1152 * 40;
         const mp3Chunks = [];
-        const blockSize = 1152;
 
-        for (let i = 0; i < leftPCM.length; i += blockSize) {
-          const leftChunk = leftPCM.subarray(i, i + blockSize);
-          let mp3buf;
-          if (channels === 2) {
-            const rightChunk = rightPCM.subarray(i, i + blockSize);
-            mp3buf = encoder.encodeBuffer(leftChunk, rightChunk);
-          } else {
-            mp3buf = encoder.encodeBuffer(leftChunk);
+        for (let i = 0; i < totalSamples; i += chunkSize) {
+          const len = Math.min(chunkSize, totalSamples - i);
+          const leftInt16 = new Int16Array(len);
+          const rightInt16 = channels > 1 ? new Int16Array(len) : null;
+
+          for (let j = 0; j < len; j++) {
+            const l = Math.max(-1, Math.min(1, leftFloat[i + j]));
+            leftInt16[j] = l < 0 ? l * 0x8000 : l * 0x7fff;
+            if (rightInt16) {
+              const r = Math.max(-1, Math.min(1, rightFloat[i + j]));
+              rightInt16[j] = r < 0 ? r * 0x8000 : r * 0x7fff;
+            }
           }
-          if (mp3buf && mp3buf.length > 0) {
-            mp3Chunks.push(new Uint8Array(mp3buf));
+
+          const encoded = channels > 1
+            ? encoder.encodeBuffer(leftInt16, rightInt16)
+            : encoder.encodeBuffer(leftInt16);
+
+          if (encoded.length > 0) {
+            mp3Chunks.push(encoded);
           }
+
+          if (onProgress) onProgress(i / totalSamples);
+          await new Promise((r) => setTimeout(r, 0));
         }
 
-        const flushBuf = encoder.flush();
-        if (flushBuf && flushBuf.length > 0) {
-          mp3Chunks.push(new Uint8Array(flushBuf));
+        const tail = encoder.flush();
+        if (tail.length > 0) {
+          mp3Chunks.push(tail);
         }
 
+        if (onProgress) onProgress(1);
         return new Blob(mp3Chunks, { type: 'audio/mpeg' });
       }
 
-      async function encodeWithFFmpeg(sourceFile, targetFormat, bitrate, startSec, endSec, fxType) {
-        if (!window.FFmpegWASM || !window.FFmpegUtil) {
-          throw new Error('FFmpeg.wasm недоступен в этом браузере');
-        }
-        const { FFmpeg } = window.FFmpegWASM;
-        const { fetchFile } = window.FFmpegUtil;
+      // Конвертация через FFmpeg.wasm для m4a / ogg / flac или редких контейнеров (mkv / avi)
+      async function getFFmpeg() {
+        if (ffmpegInstance) return ffmpegInstance;
+        if (ffmpegLoadPromise) return ffmpegLoadPromise;
 
-        if (!ffmpegInstance) {
-          ffmpegInstance = new FFmpeg();
-          ffmpegInstance.on('progress', ({ progress }) => {
-            const pct = 75 + Math.round((progress || 0) * 20);
-            setProgress(pct, `кодирование ${targetFormat.toUpperCase()}...`);
+        ffmpegLoadPromise = (async () => {
+          const [{ FFmpeg }, { toBlobURL }] = await Promise.all([
+            import('https://esm.sh/@ffmpeg/ffmpeg@0.12.10'),
+            import('https://esm.sh/@ffmpeg/util@0.12.1')
+          ]);
+
+          const ffmpeg = new FFmpeg();
+          const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
+          await ffmpeg.load({
+            coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+            wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm')
           });
-          await ffmpegInstance.load({
-            coreURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
-          });
-        }
 
-        const inputName = 'input_media';
-        const outputName = `output.${targetFormat}`;
-        await ffmpegInstance.writeFile(inputName, await fetchFile(sourceFile));
+          ffmpegInstance = ffmpeg;
+          return ffmpeg;
+        })();
 
-        const args = ['-i', inputName, '-vn'];
-        if (startSec > 0) args.push('-ss', String(startSec));
-        if (endSec && endSec > startSec) args.push('-to', String(endSec));
+        return ffmpegLoadPromise;
+      }
 
-        const filters = [];
-        if (fxType === 'slowed') {
-          filters.push('asetrate=44100*0.84,aresample=44100,aecho=0.8:0.75:60|120:0.28|0.18');
-        } else if (fxType === 'spedup') {
-          filters.push('asetrate=44100*1.18,aresample=44100');
-        } else if (fxType === 'bass') {
-          filters.push('bass=g=8:f=110:w=0.6');
-        } else if (fxType === 'lofi') {
-          filters.push('highpass=f=140,lowpass=f=3400');
-        }
-        if (filters.length) {
-          args.push('-af', filters.join(','));
-        }
+      async function convertWithFFmpeg(inputBlob, inputName, targetFormat, kbps) {
+        const ffmpeg = await getFFmpeg();
+        const inExt = (inputName.split('.').pop() || 'wav').toLowerCase();
+        const inFile = `in_${Date.now()}.${inExt}`;
+        const outFile = `out_${Date.now()}.${targetFormat}`;
 
+        const data = new Uint8Array(await inputBlob.arrayBuffer());
+        await ffmpeg.writeFile(inFile, data);
+
+        const args = ['-i', inFile, '-vn'];
         if (targetFormat === 'm4a') {
-          args.push('-c:a', 'aac', '-b:a', bitrate);
+          args.push('-c:a', 'aac', '-b:a', `${kbps}k`);
         } else if (targetFormat === 'ogg') {
-          args.push('-c:a', 'libvorbis', '-b:a', bitrate);
+          args.push('-c:a', 'libvorbis', '-b:a', `${kbps}k`);
         } else if (targetFormat === 'flac') {
           args.push('-c:a', 'flac');
-        } else if (targetFormat === 'wav') {
+        } else if (targetFormat === 'mp3') {
+          args.push('-c:a', 'libmp3lame', '-b:a', `${kbps}k`);
+        } else {
           args.push('-c:a', 'pcm_s16le');
         }
+        args.push(outFile);
 
-        args.push(outputName);
-        await ffmpegInstance.exec(args);
+        await ffmpeg.exec(args);
+        const outData = await ffmpeg.readFile(outFile);
 
-        const data = await ffmpegInstance.readFile(outputName);
+        await ffmpeg.deleteFile(inFile).catch(() => {});
+        await ffmpeg.deleteFile(outFile).catch(() => {});
+
         const mimeMap = {
+          mp3: 'audio/mpeg',
+          wav: 'audio/wav',
           m4a: 'audio/mp4',
           ogg: 'audio/ogg',
-          flac: 'audio/flac',
-          wav: 'audio/wav',
-          mp3: 'audio/mpeg',
+          flac: 'audio/flac'
         };
-        return new Blob([data.buffer], { type: mimeMap[targetFormat] || 'application/octet-stream' });
+        return new Blob([outData.buffer], { type: mimeMap[targetFormat] || 'audio/mpeg' });
       }
 
-      async function handleFileSelected(file) {
-        if (!file) return;
-        clearError();
-        progressSection.classList.add('hidden');
-        resultSection.classList.add('hidden');
-        fxPreviewWrap.classList.add('hidden');
-
-        releaseMediaResources();
-
-        currentFile = file;
-        trimStartSec = 0;
-        trimEndSec = 0;
-        videoDuration = 0;
-
-        emptyDropState.classList.add('hidden');
-        selectedFileState.classList.remove('hidden');
-        fileNameDisplay.textContent = file.name;
-        fileMetaDisplay.textContent = formatBytes(file.size);
-
-        if (file.size > MAX_WARN_SIZE_BYTES) {
-          showError(
-            `Файл весит ${formatBytes(file.size)} — на слабых телефонах или в браузерах с малой памятью обработка может идти дольше или прерваться.`
-          );
-        }
-
-        extractBtn.disabled = false;
-        previewFxBtn.disabled = false;
-
-        const objUrl = URL.createObjectURL(file);
-        videoPreview.dataset.objectUrl = objUrl;
-        videoPreview.src = objUrl;
-        videoPreviewWrap.classList.remove('hidden');
-
-        videoPreview.onloadedmetadata = async () => {
-          videoDuration = Number.isFinite(videoPreview.duration) && videoPreview.duration > 0
-            ? videoPreview.duration
-            : 0;
-          trimStartSec = 0;
-          trimEndSec = videoDuration;
-          updateTrimUI();
-
-          if (videoDuration > MAX_WARN_DURATION_SEC) {
-            showError(
-              `Длительность ролика ${formatSeconds(videoDuration)} — длинные видео лучше обрезать нужным фрагментом, чтобы не перегружать память браузера.`
-            );
-          }
-
-          await ensureDecodedSourceBuffer();
-        };
-      }
-
-      function buildOutputFilename() {
-        const base = (currentFile && currentFile.name ? currentFile.name : 'audio')
-          .replace(/\.[^/.]+$/, '');
-        const fxSuffix = fxSuffixMap[selectedFx] || '';
-        const ext = formatSelect.value || 'mp3';
-        return `${base}${fxSuffix}.${ext}`;
-      }
-
-      async function handlePreviewFx() {
-        if (!currentFile || isPreviewing || isProcessing) return;
-        clearError();
-        isPreviewing = true;
-        previewFxBtn.disabled = true;
-        previewFxText.textContent = 'рендер...';
+      async function ensureDecodedAudio(file) {
+        if (decodedAudioBuffer) return decodedAudioBuffer;
 
         try {
-          const decoded = await ensureDecodedSourceBuffer();
-          if (!decoded) {
-            throw new Error('Не удалось декодировать аудиопоток для предпрослушивания');
+          const arrayBuffer = await file.arrayBuffer();
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new AudioCtx();
+          const decoded = await ctx.decodeAudioData(arrayBuffer);
+          await ctx.close();
+          decodedAudioBuffer = decoded;
+          totalDuration = decoded.duration;
+          if (!trimEnd || trimEnd > totalDuration) trimEnd = totalDuration;
+          return decoded;
+        } catch (nativeErr) {
+          // Если браузер не понимает контейнер (например, MKV или AVI) — распаковываем в WAV через FFmpeg
+          updateProgress('распаковка контейнера через ffmpeg...', 18);
+          const wavBlob = await convertWithFFmpeg(file, file.name, 'wav', 192);
+          const wavArr = await wavBlob.arrayBuffer();
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new AudioCtx();
+          const decoded = await ctx.decodeAudioData(wavArr);
+          await ctx.close();
+          decodedAudioBuffer = decoded;
+          totalDuration = decoded.duration;
+          if (!trimEnd || trimEnd > totalDuration) trimEnd = totalDuration;
+          return decoded;
+        }
+      }
+
+      // Предпрослушивание FX (первые 12 секунд выбранного отрезка)
+      previewFxBtn.addEventListener('click', async () => {
+        if (!currentFile || isProcessing) return;
+
+        hideError();
+        previewFxBtn.disabled = true;
+        previewFxIcon.textContent = '…';
+        previewFxText.textContent = 'рендер превью...';
+
+        try {
+          const fullBuf = await ensureDecodedAudio(currentFile);
+          const start = Math.max(0, trimStart);
+          const end = Math.min(fullBuf.duration, Math.max(start + 0.5, Math.min(trimEnd || fullBuf.duration, start + 12)));
+          const snippet = sliceAudioBuffer(fullBuf, start, end);
+          const processedSnippet = await renderWithFx(snippet, selectedFx);
+          const wavBlob = encodeAudioBufferToWav(processedSnippet);
+
+          if (fxPreviewObjectUrl) {
+            URL.revokeObjectURL(fxPreviewObjectUrl);
           }
-
-          const startSec = trimStartSec || 0;
-          const fullEndSec = trimEndSec > startSec ? trimEndSec : decoded.duration;
-          const previewEndSec = Math.min(fullEndSec, startSec + 15);
-
-          const processed = await renderProcessedAudioBuffer(
-            decoded,
-            startSec,
-            previewEndSec,
-            selectedFx,
-            null
-          );
-          const wavBlob = encodeWavBlob(processed);
-
-          if (lastPreviewUrl) {
-            URL.revokeObjectURL(lastPreviewUrl);
-          }
-          lastPreviewUrl = URL.createObjectURL(wavBlob);
-          fxPreviewPlayer.src = lastPreviewUrl;
-          fxPreviewLabel.textContent = `предпросмотр · ${fxLabelsMap[selectedFx]} (${formatSeconds(startSec)}–${formatSeconds(previewEndSec)})`;
+          fxPreviewObjectUrl = URL.createObjectURL(wavBlob);
+          fxPreviewPlayer.src = fxPreviewObjectUrl;
           fxPreviewWrap.classList.remove('hidden');
           await fxPreviewPlayer.play().catch(() => {});
         } catch (err) {
-          showError(err && err.message ? err.message : 'Ошибка предпрослушивания эффекта');
+          showError(err?.message || 'не удалось собрать предпросмотр fx');
         } finally {
-          isPreviewing = false;
-          previewFxBtn.disabled = !currentFile || isProcessing;
+          previewFxBtn.disabled = false;
+          previewFxIcon.textContent = '▸';
           previewFxText.textContent = 'предпросмотр fx';
         }
-      }
+      });
 
-      async function handleExtractAudio() {
+      // Главный процесс извлечения и конвертации аудио
+      extractBtn.addEventListener('click', async () => {
         if (!currentFile || isProcessing) return;
-        clearError();
-        resultSection.classList.add('hidden');
+
         isProcessing = true;
+        hideError();
+        cleanupUrls();
+
         extractBtn.disabled = true;
         previewFxBtn.disabled = true;
         extractBtnText.textContent = 'обработка...';
 
+        const format = formatSelect.value;
+        const kbps = parseInt(bitrateSelect.value, 10) || 192;
+
         try {
-          setProgress(12, 'чтение видеофайла...');
-          const format = formatSelect.value;
-          const bitrate = bitrateSelect.value;
-          const startSec = trimStartSec || 0;
-          const endSec = trimEndSec > startSec ? trimEndSec : videoDuration || 0;
+          updateProgress('чтение и декодирование аудио...', 12);
+          const fullBuffer = await ensureDecodedAudio(currentFile);
 
-          let outputBlob;
-          let decoded = decodedSourceBuffer;
+          updateProgress('обрезка выбранного фрагмента...', 32);
+          const safeStart = Math.max(0, Math.min(trimStart, fullBuffer.duration - 0.1));
+          const safeEnd = Math.min(fullBuffer.duration, Math.max(safeStart + 0.1, trimEnd || fullBuffer.duration));
+          const trimmedBuffer = sliceAudioBuffer(fullBuffer, safeStart, safeEnd);
 
-          if (!decoded) {
-            try {
-              setProgress(24, 'декодирование аудиодорожки...');
-              const arrayBuf = await currentFile.arrayBuffer();
-              const AudioCtx = window.AudioContext || window.webkitAudioContext;
-              const tempCtx = new AudioCtx();
-              try {
-                decoded = await tempCtx.decodeAudioData(arrayBuf.slice(0));
-              } finally {
-                if (typeof tempCtx.close === 'function') {
-                  await tempCtx.close().catch(() => {});
-                }
-              }
-              decodedSourceBuffer = decoded;
-            } catch (_) {
-              decoded = null;
-            }
+          let processedBuffer = trimmedBuffer;
+          if (selectedFx !== 'none') {
+            updateProgress(`применение эффекта (${selectedFx})...`, 50);
+            processedBuffer = await renderWithFx(trimmedBuffer, selectedFx);
           }
 
-          if (decoded && (format === 'mp3' || format === 'wav')) {
-            setProgress(35, `применение эффекта (${fxLabelsMap[selectedFx]})...`);
-            const processed = await renderProcessedAudioBuffer(
-              decoded,
-              startSec,
-              endSec > 0 ? endSec : decoded.duration,
-              selectedFx,
-              (pct) => setProgress(pct, `обработка (${fxLabelsMap[selectedFx]})...`)
-            );
-
-            if (format === 'wav') {
-              setProgress(85, 'сборка WAV...');
-              outputBlob = encodeWavBlob(processed);
-            } else {
-              setProgress(82, `кодирование MP3 ${bitrate}...`);
-              outputBlob = encodeMp3Blob(processed, bitrate);
-            }
+          let finalBlob = null;
+          if (format === 'wav') {
+            updateProgress('сборка файла WAV...', 80);
+            finalBlob = encodeAudioBufferToWav(processedBuffer);
+            updateProgress('готово', 100);
+          } else if (format === 'mp3') {
+            updateProgress(`кодирование MP3 (${kbps}k)...`, 60);
+            finalBlob = await encodeAudioBufferToMp3(processedBuffer, kbps, (ratio) => {
+              updateProgress(`кодирование MP3 (${kbps}k)...`, 60 + ratio * 38);
+            });
           } else {
-            setProgress(35, `запуск кодировщика для ${format.toUpperCase()}...`);
-            outputBlob = await encodeWithFFmpeg(currentFile, format, bitrate, startSec, endSec, selectedFx);
+            updateProgress(`кодирование ${format.toUpperCase()}...`, 65);
+            const tempWav = encodeAudioBufferToWav(processedBuffer);
+            finalBlob = await convertWithFFmpeg(tempWav, 'processed.wav', format, kbps);
+            updateProgress('готово', 100);
           }
 
-          setProgress(100, 'готово');
+          resultObjectUrl = URL.createObjectURL(finalBlob);
+          audioPlayer.src = resultObjectUrl;
 
-          if (lastResultUrl) {
-            URL.revokeObjectURL(lastResultUrl);
+          const baseName = currentFile.name.replace(/\.[^/.]+$/, '') || 'brainwave_audio';
+          const fxSuffix = selectedFx !== 'none' ? `_${selectedFx}` : '';
+          const outFileName = `${baseName}${fxSuffix}.${format}`;
+
+          lastResultBlob = finalBlob;
+          lastResultFileName = outFileName;
+
+          downloadBtn.href = resultObjectUrl;
+          downloadBtn.download = outFileName;
+          downloadBtnText.textContent = `скачать ${outFileName}`;
+
+          // Показываем кнопку «сохранить в файлы / поделиться» на мобильных устройствах
+          const testFile = new File([finalBlob], outFileName, { type: finalBlob.type || 'audio/mpeg' });
+          const canNativeShare = Boolean(navigator.canShare && navigator.canShare({ files: [testFile] }));
+          if (isMobileDevice || canNativeShare) {
+            shareSaveBtn.classList.remove('hidden');
           }
-          lastResultUrl = URL.createObjectURL(outputBlob);
+          if (isInAppWebView) {
+            mobileSaveHint.classList.remove('hidden');
+          }
 
-          const outName = buildOutputFilename();
-          audioPlayer.src = lastResultUrl;
-          downloadBtn.href = lastResultUrl;
-          downloadBtn.download = outName;
-          downloadBtnText.textContent = `скачать ${outName}`;
+          const qualityLabel = format === 'wav' || format === 'flac' ? 'lossless' : `${kbps}k`;
+          resultMeta.textContent = `${format.toUpperCase()} · ${qualityLabel} · ${formatBytes(finalBlob.size)}`;
 
-          const fxTag = selectedFx !== 'none' ? ` · ${fxLabelsMap[selectedFx]}` : '';
-          resultMeta.textContent = `${format.toUpperCase()}${fxTag} · ${formatBytes(outputBlob.size)}`;
           resultSection.classList.remove('hidden');
+          setTimeout(hideProgress, 650);
         } catch (err) {
-          progressSection.classList.add('hidden');
-          showError(err && err.message ? err.message : 'Не удалось извлечь аудио из файла.');
+          hideProgress();
+          showError(err?.message || 'не удалось извлечь аудиодорожку');
         } finally {
           isProcessing = false;
-          extractBtn.disabled = !currentFile;
-          previewFxBtn.disabled = !currentFile;
+          extractBtn.disabled = false;
+          previewFxBtn.disabled = false;
           extractBtnText.textContent = 'извлечь аудио';
         }
-      }
-
-      dropZone.addEventListener('click', (e) => {
-        if (e.target === changeFileBtn || changeFileBtn.contains(e.target)) return;
-        fileInput.click();
       });
-
-      dropZone.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          fileInput.click();
-        }
-      });
-
-      changeFileBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        fileInput.value = '';
-        fileInput.click();
-      });
-
-      fileInput.addEventListener('change', () => {
-        if (fileInput.files && fileInput.files[0]) {
-          handleFileSelected(fileInput.files[0]);
-        }
-      });
-
-      ['dragenter', 'dragover'].forEach((evtName) => {
-        dropZone.addEventListener(evtName, (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          dropZone.classList.add('drag-active');
-        });
-      });
-
-      ['dragleave', 'drop'].forEach((evtName) => {
-        dropZone.addEventListener(evtName, (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          dropZone.classList.remove('drag-active');
-        });
-      });
-
-      dropZone.addEventListener('drop', (e) => {
-        const files = e.dataTransfer && e.dataTransfer.files;
-        if (files && files[0]) {
-          handleFileSelected(files[0]);
-        }
-      });
-
-      formatSelect.addEventListener('change', syncBitrateAvailability);
-
-      toggleTrimBtn.addEventListener('click', async () => {
-        const willOpen = trimPanel.classList.contains('hidden');
-        trimPanel.classList.toggle('hidden', !willOpen);
-        trimChevron.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
-        if (willOpen) {
-          drawWaveform();
-          if (currentFile && !decodedSourceBuffer) {
-            await ensureDecodedSourceBuffer();
-          }
-        }
-      });
-
-      startTimeInput.addEventListener('change', () => {
-        const parsed = parseTimeToSeconds(startTimeInput.value);
-        if (parsed !== null) {
-          trimStartSec = Math.max(0, Math.min(parsed, (trimEndSec || videoDuration || parsed + 1) - 0.1));
-        }
-        updateTrimUI();
-      });
-
-      endTimeInput.addEventListener('change', () => {
-        const parsed = parseTimeToSeconds(endTimeInput.value);
-        if (parsed !== null) {
-          const maxDur = videoDuration > 0 ? videoDuration : Math.max(parsed, trimStartSec + 1);
-          trimEndSec = Math.max(trimStartSec + 0.1, Math.min(parsed, maxDur));
-        }
-        updateTrimUI();
-      });
-
-      resetTrimBtn.addEventListener('click', () => {
-        trimStartSec = 0;
-        trimEndSec = videoDuration || 0;
-        updateTrimUI();
-      });
-
-      fxChips.forEach((chip) => {
-        chip.addEventListener('click', () => {
-          const fx = chip.getAttribute('data-fx') || 'none';
-          selectedFx = fx;
-          fxChips.forEach((btn) => btn.classList.toggle('active', btn === chip));
-        });
-      });
-
-      previewFxBtn.addEventListener('click', handlePreviewFx);
-
-      stopFxPreviewBtn.addEventListener('click', () => {
-        fxPreviewPlayer.pause();
-        fxPreviewWrap.classList.add('hidden');
-      });
-
-      extractBtn.addEventListener('click', handleExtractAudio);
-
-      window.addEventListener('resize', () => {
-        if (!trimPanel.classList.contains('hidden')) {
-          drawWaveform();
-        }
-      });
-
-      window.addEventListener('pagehide', releaseMediaResources);
-
-      syncBitrateAvailability();
-      drawWaveform();
     })();
   </script>
 </body>
