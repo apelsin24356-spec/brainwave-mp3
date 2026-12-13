@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://apelsin24356-spec.github.io/brainwave/sitemap.xml
