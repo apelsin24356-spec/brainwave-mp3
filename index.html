@@ -106,6 +106,41 @@
       color: #ece9e1;
     }
 
+    /* Тонкий ползунок скорости */
+    .mist-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 78px;
+      height: 2px;
+      background: rgba(236, 233, 225, 0.25);
+      outline: none;
+      cursor: pointer;
+    }
+
+    .mist-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      background: #ece9e1;
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    .mist-range::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    .mist-range::-moz-range-thumb {
+      width: 10px;
+      height: 10px;
+      border: none;
+      border-radius: 9999px;
+      background: #ece9e1;
+      cursor: pointer;
+    }
+
     /* Чипсы пресетов FX */
     .fx-chip {
       position: relative;
@@ -219,6 +254,7 @@
       transition: opacity 0.2s ease;
     }
   </style>
+  <script data-goatcounter="https://brainwave.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </head>
 <body class="min-h-screen flex flex-col justify-between px-4 py-6 sm:px-8 sm:py-9">
 
@@ -404,7 +440,7 @@
         </p>
       </div>
 
-      <!-- FX-ПРЕСЕТЫ И ПРЕДПРОСЛУШИВАНИЕ -->
+      <!-- FX-ПРЕСЕТЫ, СКОРОСТЬ И ПРЕДПРОСЛУШИВАНИЕ -->
       <div class="flex flex-col gap-2.5">
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-xs">
           <span class="text-[#ece9e1]/50">fx:</span>
@@ -420,16 +456,32 @@
           </div>
         </div>
 
-        <div class="flex items-center justify-between gap-3 pt-1">
-          <button
-            id="previewFxBtn"
-            type="button"
-            disabled
-            class="font-mono text-xs text-[#ece9e1]/75 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
-          >
-            <span id="previewFxIcon">▸</span>
-            <span id="previewFxLabel">предпросмотр fx</span>
-          </button>
+        <div class="flex items-center justify-between gap-3 pt-1 flex-wrap">
+          <div class="flex items-center gap-4">
+            <button
+              id="previewFxBtn"
+              type="button"
+              disabled
+              class="font-mono text-xs text-[#ece9e1]/75 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+            >
+              <span id="previewFxIcon">▸</span>
+              <span id="previewFxLabel">предпросмотр fx</span>
+            </button>
+
+            <label class="flex items-center gap-2 font-mono text-[11px] text-[#ece9e1]/60">
+              <span>speed:</span>
+              <input
+                id="speedRange"
+                type="range"
+                min="0.75"
+                max="1.35"
+                step="0.05"
+                value="1.00"
+                class="mist-range"
+              />
+              <span id="speedValueLabel" class="text-white w-10">1.00x</span>
+            </label>
+          </div>
 
           <span id="previewHint" class="font-mono text-[11px] text-[#ece9e1]/40">
             до 12 сек выбранного фрагмента
@@ -513,6 +565,12 @@
         <p id="mobileSaveHint" class="hidden font-mono text-[11px] text-[#ece9e1]/55 leading-relaxed">
           если встроенный браузер мессенджера блокирует загрузку, нажмите «сохранить в файлы / поделиться» или откройте сайт в Chrome / Safari.
         </p>
+      </div>
+
+      <!-- История последних обработок за сессию -->
+      <div id="sessionHistoryBox" class="hidden flex-col gap-2 pt-2 border-t border-[#ece9e1]/10">
+        <span class="font-mono text-[10px] text-[#ece9e1]/45 uppercase tracking-wider">недавние в этой сессии</span>
+        <div id="sessionHistoryList" class="flex flex-col gap-1.5"></div>
       </div>
     </section>
 
@@ -1072,7 +1130,6 @@
 
         const rng = createRng(948127);
 
-        // 1. Сумеречное небо
         const skyGrad = bgStaticCtx.createLinearGradient(0, 0, 0, height);
         skyGrad.addColorStop(0, '#080d16');
         skyGrad.addColorStop(0.42, '#101927');
@@ -1081,7 +1138,6 @@
         bgStaticCtx.fillStyle = skyGrad;
         bgStaticCtx.fillRect(0, 0, width, height);
 
-        // 2. Полная луна и мягкое гало
         const moonX = width * 0.19;
         const moonY = height * 0.16;
         const moonR = Math.max(8, Math.min(width, height) * 0.038);
@@ -1121,7 +1177,6 @@
         bgStaticCtx.arc(moonX + moonR * 0.25, moonY + moonR * 0.22, moonR * 0.18, 0, Math.PI * 2);
         bgStaticCtx.fill();
 
-        // 3. Дальние холмы
         bgStaticCtx.fillStyle = '#131d2d';
         bgStaticCtx.beginPath();
         bgStaticCtx.moveTo(0, height);
@@ -1132,7 +1187,6 @@
         bgStaticCtx.closePath();
         bgStaticCtx.fill();
 
-        // 4. Дальний силуэт леса на горизонте
         bgStaticCtx.fillStyle = '#101927';
         bgStaticCtx.beginPath();
         bgStaticCtx.moveTo(0, height);
@@ -1147,7 +1201,6 @@
         bgStaticCtx.closePath();
         bgStaticCtx.fill();
 
-        // 5. Средний план: высокие раскидистые дубы и стройные берёзы по краям
         const scaleSpread = isMobile ? 0.66 : 1;
         const oakPalette = {
           barkDark: '#0b121e',
@@ -1183,7 +1236,6 @@
         bgStaticCtx.fillStyle = mistGrad;
         bgStaticCtx.fillRect(0, height * 0.58, width, height * 0.38);
 
-        // 6. Передний план: плакучие ивы по краям экрана, совы на ветках и трава
         fgStaticCtx.clearRect(0, 0, width, height);
 
         const leftPerch = drawWillowTree(
@@ -1229,7 +1281,6 @@
           fgStaticCtx.stroke();
         }
 
-        // 7. Звёзды, музыкальные ноты и капли для пасхалки
         stars = [];
         const starCount = isMobile ? 38 : 74;
         for (let i = 0; i < starCount; i++) {
@@ -1272,7 +1323,6 @@
         }
       }
 
-      // Пасхалка: клик по луне переключает ночной дождь
       function isPointOnMoon(clientX, clientY) {
         const hitRadius = Math.max(28, moonInfo.r * 1.75);
         return Math.hypot(clientX - moonInfo.x, clientY - moonInfo.y) <= hitRadius;
@@ -1421,6 +1471,8 @@
       const previewFxBtn = document.getElementById('previewFxBtn');
       const previewFxIcon = document.getElementById('previewFxIcon');
       const previewFxLabel = document.getElementById('previewFxLabel');
+      const speedRange = document.getElementById('speedRange');
+      const speedValueLabel = document.getElementById('speedValueLabel');
       const fxPreviewBox = document.getElementById('fxPreviewBox');
       const fxPreviewPlayer = document.getElementById('fxPreviewPlayer');
 
@@ -1441,6 +1493,8 @@
       const shareSaveBtn = document.getElementById('shareSaveBtn');
       const shareSiteBtn = document.getElementById('shareSiteBtn');
       const mobileSaveHint = document.getElementById('mobileSaveHint');
+      const sessionHistoryBox = document.getElementById('sessionHistoryBox');
+      const sessionHistoryList = document.getElementById('sessionHistoryList');
 
       const logoWaveSvg = document.getElementById('logoWaveSvg');
       const logoBars = Array.from(logoWaveSvg.querySelectorAll('line'));
@@ -1456,6 +1510,7 @@
       let trimStart = 0;
       let trimEnd = 0;
       let selectedFx = 'none';
+      let customSpeed = 1.0;
       let normalizeEnabled = false;
 
       let videoObjectUrl = null;
@@ -1468,6 +1523,7 @@
       let currentOutputExt = 'mp3';
       let currentIsAudioOnly = false;
       let ffmpegInstance = null;
+      let sessionHistory = [];
 
       // =========================================================================
       // 2.5. ЖИВАЯ ПУЛЬСАЦИЯ ЛОГОТИПА В ТАКТ МУЗЫКЕ
@@ -1602,6 +1658,71 @@
 
       customFilenameInput.addEventListener('input', syncDownloadFilename);
 
+      function setSpeedValue(val) {
+        const clamped = Math.max(0.75, Math.min(1.35, Math.round(val * 20) / 20));
+        customSpeed = clamped;
+        speedRange.value = clamped.toFixed(2);
+        speedValueLabel.textContent = `${clamped.toFixed(2)}x`;
+      }
+
+      speedRange.addEventListener('input', () => {
+        setSpeedValue(parseFloat(speedRange.value) || 1.0);
+      });
+
+      function renderSessionHistory() {
+        if (!sessionHistory.length) {
+          sessionHistoryBox.classList.add('hidden');
+          sessionHistoryList.innerHTML = '';
+          return;
+        }
+        sessionHistoryBox.classList.remove('hidden');
+        sessionHistoryList.innerHTML = '';
+
+        sessionHistory.forEach((item) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 font-mono text-[11px] py-1 px-2 border border-[#ece9e1]/12 rounded-sm bg-[#090f18]/45';
+
+          const info = document.createElement('span');
+          info.className = 'truncate text-[#ece9e1]/75';
+          info.textContent = `${item.filename} (${item.meta})`;
+
+          const actions = document.createElement('div');
+          actions.className = 'flex items-center gap-2.5 shrink-0';
+
+          const playBtn = document.createElement('button');
+          playBtn.type = 'button';
+          playBtn.className = 'text-[#ece9e1]/65 hover:text-white underline underline-offset-2 cursor-pointer bg-transparent border-none p-0 font-mono text-[11px]';
+          playBtn.textContent = 'слушать';
+          playBtn.addEventListener('click', () => {
+            audioPlayer.src = item.url;
+            audioPlayer.play().catch(() => {});
+          });
+
+          const dlLink = document.createElement('a');
+          dlLink.href = item.url;
+          dlLink.download = item.filename;
+          dlLink.className = 'text-[#ece9e1]/85 hover:text-white underline underline-offset-2';
+          dlLink.textContent = 'скачать';
+
+          actions.appendChild(playBtn);
+          actions.appendChild(dlLink);
+          row.appendChild(info);
+          row.appendChild(actions);
+          sessionHistoryList.appendChild(row);
+        });
+      }
+
+      function pushSessionHistory(entry) {
+        sessionHistory.unshift(entry);
+        if (sessionHistory.length > 3) {
+          const removed = sessionHistory.pop();
+          if (removed && removed.url && removed.url !== resultObjectUrl) {
+            URL.revokeObjectURL(removed.url);
+          }
+        }
+        renderSessionHistory();
+      }
+
       normalizeToggleBtn.addEventListener('click', () => {
         normalizeEnabled = !normalizeEnabled;
         normalizeToggleBtn.classList.toggle('active', normalizeEnabled);
@@ -1609,7 +1730,6 @@
         normalizeToggleBtn.textContent = normalizeEnabled ? 'normalize: on' : 'normalize: off';
       });
 
-      // Вставка файла из буфера обмена (Ctrl+V / Cmd+V)
       document.addEventListener('paste', (e) => {
         const items = e.clipboardData?.items;
         if (!items) return;
@@ -1624,7 +1744,6 @@
         }
       });
 
-      // Кнопка «поделиться» сайтом в подвале
       shareSiteBtn.addEventListener('click', async () => {
         const shareUrl = window.location.href;
         try {
@@ -1785,7 +1904,6 @@
         hideError();
       });
 
-      // Нативное сохранение / отправка на смартфоне
       shareSaveBtn.addEventListener('click', async () => {
         if (!lastResultBlob) return;
         try {
@@ -1862,7 +1980,6 @@
         trimDurationLabel.textContent = `длительность: ${formatTime(Math.max(0, trimEnd - trimStart))}`;
       }
 
-      // Синхронизация перетаскивания бегунков обрезки с кадром видео в верхнем окне
       let lastVideoSeekTs = 0;
       function syncVideoToTime(targetSec) {
         if (currentIsAudioOnly || !videoPreview || !videoObjectUrl) return;
@@ -1986,6 +2103,13 @@
         fxPresetGroup.querySelectorAll('.fx-chip').forEach((c) => c.classList.remove('active'));
         btn.classList.add('active');
         selectedFx = btn.dataset.fx || 'none';
+        if (selectedFx === 'slowed') {
+          setSpeedValue(0.85);
+        } else if (selectedFx === 'spedup') {
+          setSpeedValue(1.20);
+        } else {
+          setSpeedValue(1.00);
+        }
       });
 
       previewFxBtn.addEventListener('click', async () => {
@@ -2003,7 +2127,8 @@
           const fadeSec = parseFloat(fadeSelect.value) || 0;
           const rendered = await renderProcessedAudioBuffer(sourceBuf, s, e, selectedFx, {
             fadeSec,
-            normalize: normalizeEnabled
+            normalize: normalizeEnabled,
+            speed: customSpeed
           });
           const wavBlob = encodeWavFromAudioBuffer(rendered);
 
@@ -2023,7 +2148,7 @@
       });
 
       // =========================================================================
-      // 6. АУДИОДВИЖОК: ДЕКОДИРОВАНИЕ, FX, FADE, NORMALIZE, MP3/WAV/FFMPEG
+      // 6. АУДИОДВИЖОК: ДЕКОДИРОВАНИЕ, FX, SPEED, FADE, NORMALIZE, MP3/WAV/FFMPEG
       // =========================================================================
       function createSafeAudioContext(preferredRate) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -2120,12 +2245,12 @@
       }
 
       async function renderProcessedAudioBuffer(sourceBuffer, startSec, endSec, fxType, options = {}) {
-        const { fadeSec = 0, normalize = false } = options;
+        const { fadeSec = 0, normalize = false, speed = 1.0 } = options;
         const safeStart = Math.max(0, Math.min(startSec, sourceBuffer.duration - 0.05));
         const safeEnd = Math.max(safeStart + 0.05, Math.min(endSec, sourceBuffer.duration));
         const clipDuration = safeEnd - safeStart;
 
-        const playbackRate = fxType === 'slowed' ? 0.84 : fxType === 'spedup' ? 1.2 : 1.0;
+        const playbackRate = Math.max(0.75, Math.min(1.35, Number(speed) || 1.0));
         const tailExtra = fxType === 'slowed' ? 1.4 : (fxType === '8d' || fxType === 'underwater') ? 0.6 : 0;
         const outDuration = clipDuration / playbackRate + tailExtra;
 
@@ -2139,7 +2264,6 @@
         source.buffer = sourceBuffer;
         source.playbackRate.value = playbackRate;
 
-        // Авто-выравнивание громкости (normalize) по выбранному участку
         const preGain = offlineCtx.createGain();
         if (normalize) {
           const sIdx = Math.floor(safeStart * sourceBuffer.sampleRate);
@@ -2161,7 +2285,6 @@
         }
         source.connect(preGain);
 
-        // Плавное появление и затухание (fade in / fade out)
         const fadeGain = offlineCtx.createGain();
         const activeOutDur = clipDuration / playbackRate;
         const effectiveFade = fadeSec > 0 ? Math.min(fadeSec, activeOutDur * 0.42) : 0;
@@ -2436,7 +2559,6 @@
         return mp3Chunks;
       }
 
-      // Снятие квадратной обложки из кадра видео и вшивание ID3v2.3 тега в MP3
       function captureVideoCoverJpeg() {
         try {
           if (currentIsAudioOnly || !videoPreview || videoPreview.videoWidth <= 0 || videoPreview.videoHeight <= 0) {
@@ -2492,7 +2614,7 @@
         const frame = new Uint8Array(10 + payloadLen);
         for (let i = 0; i < 4; i++) frame[i] = frameId.charCodeAt(i);
         frame.set(encodeBigEndianInt32(payloadLen), 4);
-        frame[10] = 0x03; // UTF-8
+        frame[10] = 0x03;
         frame.set(utf8Bytes, 11);
         return frame;
       }
@@ -2501,14 +2623,14 @@
         const mime = 'image/jpeg';
         const payloadLen = 1 + mime.length + 1 + 1 + 1 + jpegBytes.length;
         const frame = new Uint8Array(10 + payloadLen);
-        frame[0] = 65; frame[1] = 80; frame[2] = 73; frame[3] = 67; // APIC
+        frame[0] = 65; frame[1] = 80; frame[2] = 73; frame[3] = 67;
         frame.set(encodeBigEndianInt32(payloadLen), 4);
         let p = 10;
-        frame[p++] = 0x00; // ISO-8859-1
+        frame[p++] = 0x00;
         for (let i = 0; i < mime.length; i++) frame[p++] = mime.charCodeAt(i);
         frame[p++] = 0x00;
-        frame[p++] = 0x03; // Cover (front)
-        frame[p++] = 0x00; // Empty description
+        frame[p++] = 0x03;
+        frame[p++] = 0x00;
         frame.set(jpegBytes, p);
         return frame;
       }
@@ -2524,8 +2646,8 @@
 
         const framesSize = frames.reduce((acc, f) => acc + f.length, 0);
         const header = new Uint8Array(10);
-        header[0] = 73; header[1] = 68; header[2] = 51; // ID3
-        header[3] = 3; // v2.3
+        header[0] = 73; header[1] = 68; header[2] = 51;
+        header[3] = 3;
         header[4] = 0;
         header[5] = 0;
         header.set(encodeSyncSafeInt(framesSize), 6);
@@ -2647,7 +2769,8 @@
           updateProgress('применение эффектов и обрезка...', 45);
           const renderedBuf = await renderProcessedAudioBuffer(sourceBuf, start, end, selectedFx, {
             fadeSec,
-            normalize: normalizeEnabled
+            normalize: normalizeEnabled,
+            speed: customSpeed
           });
 
           const baseName = currentFile.name.replace(/\.[^/.]+$/, '') || 'audio';
@@ -2688,7 +2811,15 @@
 
           const qualityLabel = format === 'wav' || format === 'flac' ? 'lossless' : `${kbps}k`;
           const coverBadge = format === 'mp3' && lastResultCoverJpeg ? ' · cover' : '';
-          resultMeta.textContent = `${format.toUpperCase()} · ${qualityLabel}${coverBadge} · ${formatBytes(finalBlob.size)}`;
+          const metaSummary = `${format.toUpperCase()} · ${qualityLabel} · ${customSpeed.toFixed(2)}x${coverBadge} · ${formatBytes(finalBlob.size)}`;
+          resultMeta.textContent = metaSummary;
+
+          const historyUrl = URL.createObjectURL(finalBlob);
+          pushSessionHistory({
+            filename: lastResultFilename,
+            meta: `${format.toUpperCase()} · ${customSpeed.toFixed(2)}x`,
+            url: historyUrl
+          });
 
           if (isInAppBrowser || isMobileDevice) {
             mobileSaveHint.classList.remove('hidden');
